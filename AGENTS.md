@@ -346,6 +346,10 @@ v1.4.0 上线后用户列出 12 项回归/新问题，全部修复并用 `script
   favicon、Android `mipmap-*`、Windows 多尺寸 ICO（alpha）、应用内 `assets/logo.png`
 - 登录页 84px、rail 32px
 - 备选方向（蓝底白标、白底卡片）对比图：`scripts/guitest/shots/logo-variants.png`
+- **2026-11-24 后续**：用户反馈橙色底不好看，对比图见 `scripts/guitest/shots/logo-variants-v2.png`，
+  最终选定**品牌蓝**方案：底板 `#5865F2`（与应用强调色一致）、描边 `#8C96FF`、
+  椭圆改白色、双环改亮青蓝 `#7CE0FF`；maskable 用满版 `#5865F2`；
+  `manifest.json` 的 theme/background 同步改为 `#5865F2`。
 
 ### 阶段 15：v1.4.0（2026-11-23，品牌图标 + 消息搜索 + 跳转定位）
 
@@ -360,7 +364,8 @@ v1.4.0 上线后用户列出 12 项回归/新问题，全部修复并用 `script
 点击后跳到目标并高亮；引用块点击从最新消息跳到最早一条并高亮；移动端 390×844 顶栏出现搜索按钮；
 Windows/Android 构建通过（图标与 RC 编译无碍）。
 
-品牌色：logo 蓝 `#75CDFD`；manifest `theme_color` 改为该色、`background_color` 改白。
+品牌色历史：v1.4.0 时 logo 蓝为 `#75CDFD`、manifest `theme_color` 用该色、`background_color` 白色；
+v1.4.1 改为橙底 `#FF8A3D`；**当前（2026-11-24 起）为品牌蓝 `#5865F2`**（见阶段 16 末尾）。
 
 ---
 
