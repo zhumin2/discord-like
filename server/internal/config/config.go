@@ -19,6 +19,11 @@ type Config struct {
 	ClientOrigins []string // 允许的 CORS 来源，空则允许全部（开发模式）
 	UploadDir     string   // 上传文件根目录（v1.1）
 	SendIntervalMS int     // 同一用户两条消息的最小间隔毫秒（0=不限），防 AI 灌水
+
+	// 读书服务（talebook-go）反代。BooksBase 为空则关闭阅读功能。
+	BooksBase      string // 如 http://127.0.0.1:8082
+	BooksJWTSecret string // 与 talebook-go 的 TALEBOOK_JWT_SECRET 一致
+	BooksOwner     string // 允许访问书库的用户名（仅服主）
 }
 
 // Load 读取 .env（若存在）与环境变量。DSN/Secret 提供开发期默认值，
@@ -51,6 +56,10 @@ func Load() *Config {
 		},
 		UploadDir: getEnv("UPLOAD_DIR", "./data/uploads"),
 		SendIntervalMS: getEnvInt("SEND_INTERVAL_MS", 1000),
+
+		BooksBase:      getEnv("BOOKS_BASE", ""),
+		BooksJWTSecret: getEnv("BOOKS_JWT_SECRET", ""),
+		BooksOwner:     getEnv("BOOKS_OWNER", ""),
 	}
 }
 

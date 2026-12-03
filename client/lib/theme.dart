@@ -1,5 +1,11 @@
 import 'package:flutter/material.dart';
 
+/// 书库元数据（书名/作者/章节名）的字体回退。
+/// Web 端 NotoSansSC 是 GB2312 子集，缺字时 CanvasKit 会去 fonts.gstatic.com
+/// 拉 4MB 兜底字体（国内不可达 → 卡顿/方框）。BookMeta 只含当前书库元数据用到的字，
+/// 体积约 100KB，放在回退链最前面即可避免。
+const List<String> bookMetaFallback = ['BookMeta'];
+
 /// Discord 风格暗色主题。
 class ChordColors {
   static const blurple = Color(0xFF5865F2);
@@ -55,7 +61,14 @@ ThemeData buildChordTheme() {
     ),
     tooltipTheme: const TooltipThemeData(
       decoration: BoxDecoration(color: Colors.black, borderRadius: BorderRadius.all(Radius.circular(6))),
-      textStyle: TextStyle(color: Colors.white, fontSize: 12),
+      // 必须显式给中文族：Tooltip 的 textStyle 不继承 ThemeData.fontFamily，
+      // 不写的话中文提示会用默认的 Roboto（缺中文）→ CanvasKit 去 gstatic 拉兜底字体
+      textStyle: TextStyle(
+        color: Colors.white,
+        fontSize: 12,
+        fontFamily: 'NotoSansSC',
+        fontFamilyFallback: bookMetaFallback,
+      ),
     ),
     splashFactory: InkSparkle.splashFactory,
   );

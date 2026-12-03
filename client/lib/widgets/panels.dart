@@ -2,6 +2,8 @@ import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../books/book_providers.dart';
+import '../books/books_screen.dart';
 import '../models.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
@@ -17,6 +19,8 @@ class GuildRail extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final chat = ref.watch(chatProvider);
+    // 阅读功能是否可用（后端未配置 / 非服主都返回 false，图标不显示）
+    final booksAvailable = ref.watch(booksAvailableProvider).value ?? false;
     return Container(
       width: 72,
       color: ChordColors.bgDarkest,
@@ -35,6 +39,20 @@ class GuildRail extends ConsumerWidget {
             ),
             onTap: onOpenDMs,
           ),
+          if (booksAvailable)
+            _RailButton(
+              selected: false,
+              label: '阅读',
+              color: const Color(0xFF2B2D31),
+              child: const Icon(Icons.menu_book,
+                  color: ChordColors.textBright, size: 24),
+              onTap: () {
+                Scaffold.maybeOf(context)?.closeDrawer();
+                Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => const BooksScreen(),
+                ));
+              },
+            ),
           const Divider(indent: 16, endIndent: 16, height: 24),
           Expanded(
             child: SingleChildScrollView(

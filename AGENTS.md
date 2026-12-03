@@ -1,8 +1,8 @@
 # AGENTS.md — Chord 项目交接文档
 
 > 面向接手本项目的 AI agent / 开发者：项目全貌、**完整历史**、线上运行事实、已知坑、资产与发布流程。
-> 最后更新：2026-11-24（发布版本 **v1.4.1**：新图标 + 12 项回归修复；线上服务器需执行
-> `update.sh server` + `update.sh web` 后才会变成 v1.4.1）
+> 最后更新：2026-12-03（**v1.4.2 开发完成待发布**：集成 talebook-go 阅读功能；
+> 上一发布版本 v1.4.1，线上服务器仍需执行 `update.sh server` + `update.sh web`）
 >
 > 📌 配套文档：[产品规格 docs/PRD.md](docs/PRD.md) ｜ [开发路线图 docs/ROADMAP.md](docs/ROADMAP.md)
 > ｜ [面向用户的发布说明 docs/RELEASE-v1.4.1.md](docs/RELEASE-v1.4.1.md)（历史：v1.4.0、v1.3.8、v1.1.0）
@@ -26,7 +26,8 @@
 @提及（整行高亮+提示）、表情回应、私信 DM、在线状态、typing 提示、未读/提及数、响应式(四栏/单栏+抽屉)、PWA、
 **图片/文件上传（v1.1）**、**限流（v1.1）**、**gzip 压缩（v1.1）**、
 **消息搜索/跳转定位（v1.4）**、**频道发言权限/改名/删除（v1.3.5+）**、**禁言提示**、
-**粘贴/拖放文件（v1.4.1）**、**跨消息选择复制（v1.3.5+）**、**头像上传/压缩/缓存**。
+**粘贴/拖放文件（v1.4.1）**、**跨消息选择复制（v1.3.5+）**、**头像上传/压缩/缓存**、
+**电子书阅读（v1.4.2，集成 talebook-go，仅服主）**。
 
 **演示账号**：alice / bob / carol，密码均 `123456`；演示服务器邀请码 `demo2024`。
 
@@ -312,6 +313,33 @@ UI（头像改成红色后消息/成员/底栏即时变色、@bo + Tab → "@bob
 **注意**：线上升级后如果历史上确实存在重名，**后来注册的那个人会被改名**（如 `test_1234`），
 旧用户名将无法登录，需要用新名字登录（改名记录看 `journalctl -u chord-server | grep 重复用户名`）。
 
+### 阶段 18：v1.4.2（2026-12-03，读书功能：集成 talebook-go）
+
+用户问 Chord 客户端能否集成 `zhumin2/talebook-go` 的阅读能力。评估结论：能做，且路线很顺
+（talebook-go 给的是纯 HTTP + 纯文本章节，三端用自己的 Widget 渲染，不需要 WebView/插件）。
+已按推荐方案实现（**尚未发版**）：
+
+**架构**：talebook-go 只监听 `127.0.0.1:8082`；Chord 后端 `/api/books/*` 反代到它的 `/v1/*`，
+校验登录 + **仅服主**（`BOOKS_OWNER`），用当前 uid 换发 10 分钟 `sub` token 再转发；
+反代层补 gzip。这样共享密钥不出服务器、不暴露书库端口、用户也不用重登。
+
+| 层 | 内容 |
+|---|---|
+| 配置 | `BOOKS_BASE`（空=关闭阅读功能）、`BOOKS_JWT_SECRET`（与 talebook-go 的 `TALEBOOK_JWT_SECRET` 相同）、`BOOKS_OWNER`（服主用户名） |
+| 后端 | `internal/handlers/books_h.go`：反代 + token 换发 + gzip；路由 `/api/books`（列表）、`/:sid`（详情）、`/:sid/cover|chapters|content|progress`、`/:sid/shelf`；单测 `books_test.go`（token 形状/ID 校验/gzip 判定） |
+| 客户端 | `lib/books/`：`book_api`（经 Chord 反代）、`book_models`、`book_providers`（探测可用性）、`books_screen`（封面网格+搜索）、`reader_screen`（目录抽屉/上下章/字号 14–28/进度同步）、`reader_text_view*`；左侧栏「阅读」入口（探测成功才显示，非服主自动隐藏） |
+| Web 正文 | **DOM 文本层**（`HtmlElementView` + `textContent` + 系统字体）：书籍正文量大且不可控，不能依赖 CanvasKit 的 GB2312 子集字体（缺繁体→gstatic 兜底，国内不可达）。Windows/Android 用 `SelectableText`（全量字体） |
+| 元数据字体 | `BookMeta-Regular/Bold.ttf`（约 107KB/字重）：从全量字体抽出书名/作者/章节名用到的 183 个字，作为 `fontFamilyFallback: ['BookMeta']`；`scripts/books/subset_meta_font.py --books <书库>` 可重新生成（新增书籍后跑一遍） |
+
+**talebook-go 侧修复**（另一个仓库，已改本地工作区）：
+1. `epub_chapters.go` 的 zip 条目从「一次 Read」改为 `io.ReadAll`——实测 63 章里 **14 章**被截断（返回长度卡在约 1 万字，实际最长 6 万字），修后 63/63 与完整文本逐字一致；
+2. 去掉正文开头重复的章节标题（63 章里 35 章有重复 → 0）；
+3. 章节数缓存（按路径+mtime+size），`/v1/books` 列表 30~76ms → 1~2ms。
+
+验证：`scripts/guitest/books_e2e.mjs` **ALL PASS**（阅读入口→书库列表→DOM 正文→翻章→字号→目录→进度回写→全程无外部字体请求）；
+bob（非服主）访问 403 且界面不显示入口；未配置 `BOOKS_BASE` 的实例返回 404；`go vet`/`go test` 通过；
+Windows 客户端构建通过。
+
 ### 阶段 17：v1.4.1 回归修复（2026-11-24，12 项用户反馈）
 
 v1.4.0 上线后用户列出 12 项回归/新问题，全部修复并用 `scripts/guitest/v141_regression.mjs`
@@ -491,6 +519,24 @@ v1.4.1 改为橙底 `#FF8A3D`；**当前（2026-11-24 起）为品牌蓝 `#5865F
     自动化验证：Playwright 里模拟拖选时，**纯垂直移动**不会扩展跨 RichText 的选区终点，
     路径里要有水平分量（真实用户斜向拖动不受影响）。
 
+42. **Tooltip 的 `textStyle` 不继承 `ThemeData.fontFamily`**：`tooltipTheme.textStyle` 只写
+    color/fontSize 时，中文 tooltip 实际用默认的 Roboto（缺中文）→ CanvasKit 去
+    `fonts.gstatic.com` 拉兜底字体。表现为工具提示变成一个**黑色小方块** + 网络里出现
+    woff2 请求。必须显式写 `fontFamily: 'NotoSansSC'`（可再配 `fontFamilyFallback`）。
+43. **Web 字体兜底的真实机制**：`--no-web-resources-cdn` 只管 CanvasKit 本体，**管不到字体**。
+    子集字体缺字时，CanvasKit 会按 unicode-range 去 `fonts.gstatic.com` 拉 woff2（整字重可达
+    4MB，分片也有几十 KB）；国内不可达 → 卡顿/方框。`TextStyle.fontFamilyFallback` 可以用
+    本地小字体拦截；**大量不可控文本（书籍正文）应走 DOM 文本层用系统字体**（无需插件）。
+    验证注意：本机开发机能连 gstatic，看起来一切正常，**必须看网络请求**才能发现。
+44. **talebook-go 的 zip 条目不能只读一次**：`f.UncompressedSize64` 可能 >32KB，单次
+    `Read` 会静默截断正文（封面曾踩过，章节正文又踩了一次）。用 `io.ReadAll`。
+    另外它的章节接口 `prev/next` 不做边界收敛（最后一章也返回 `next=chapter+1`），
+    客户端翻章要用 `index/total` 判断，否则按钮"点得动但没反应"。
+45. **反代读书服务的鉴权要换 token，而不是共享密钥**：talebook-go 只认 JWT 的 `sub`，
+    Chord 的 token 是 `uid`；两边默认端口还都是 8081。正确做法是 Chord 后端校验登录 +
+    服主身份，再用 `uid` 换发一个短时（10 分钟）`sub` token 转发，顺便补 gzip；
+    两个仓库的 secret 只需在服务器本机共享，不下发客户端。
+
 35. **线上库存在混用排序规则（collation），手写 SQL 要防 1267**：本地库所有列都是
     `utf8mb4_unicode_ci`（GORM 按 DSN 建表），线上部分后建的表是 MySQL 8 默认的
     `utf8mb4_0900_ai_ci`。用 `SET @uid='...'` + `WHERE user_id = @uid` 会报
@@ -530,6 +576,19 @@ v1.4.1 改为橙底 `#FF8A3D`；**当前（2026-11-24 起）为品牌蓝 `#5865F
 - 运维命令：`sudo bash /opt/chord/update.sh web`（只换前端，最常用）、
   `sudo MYSQL_PASS='...' bash /opt/chord/update.sh full`（全量重装，用于二进制/配置变更）。
 - 数据备份：只需 `mysqldump chord` + `/opt/chord/data/uploads/` + `server/.data/jwt_secret`。
+
+**可选：读书服务（talebook-go）**
+- 部署在 `/opt/talebook/`（用它自己的 `deploy/deploy.sh`），书库 `/opt/talebook/books`；
+  安装后把 `/opt/talebook/talebook-go.env` 的 `LISTEN_ADDR` 改成 `127.0.0.1:8082`
+  （默认是 `0.0.0.0:8081`，会与 Chord 端口冲突且暴露书库），`systemctl restart talebook-go`。
+- Chord 的 `/opt/chord/server/.env` 增加：
+  ```
+  BOOKS_BASE=http://127.0.0.1:8082
+  BOOKS_JWT_SECRET=<与 talebook-go 的 TALEBOOK_JWT_SECRET 相同>
+  BOOKS_OWNER=<允许看书的用户名，仅这一人>
+  ```
+  然后 `systemctl restart chord-server`。不配 `BOOKS_BASE` 就不会出现「阅读」入口。
+- 书库接口只给 `BOOKS_OWNER` 开放；talebook-go 本身不鉴权，**不要**把它监听在 0.0.0.0 或放行防火墙。
 
 ---
 
@@ -663,6 +722,8 @@ for i in $(seq 1 11); do curl -s -o /dev/null -w "%{http_code} " -X POST <api>/a
 ## 九、验证方式
 
 - **后端冒烟**：`cmd/redisprobe`（presence 键）、`curl /api/health`、`go test ./internal/handlers/`
+- **读书功能**：`scripts/guitest/books_e2e.mjs`（需先按阶段 18 起 talebook-go:8082 + Chord:8081
+  带 BOOKS_* 配置；验证入口/列表/DOM 正文/翻章/字号/目录/进度/无外部字体请求）
 - **GUI 黑盒**：`scripts/guitest/walk.mjs` / `final-walk.mjs`（双账号实时消息、双视口、截图）；
   `v141_regression.mjs`（12 项回归：默认频道/搜索范围/齿轮与删除/禁言图标/编辑回车/跨作者选择/
   粘贴与拖放/取消选择文件，无头 Edge 全自动断言）
@@ -675,6 +736,9 @@ for i in $(seq 1 11); do curl -s -o /dev/null -w "%{http_code} " -X POST <api>/a
 ---
 
 ## 十、已知限制 / 待办
+
+**v1.4.2（读书功能）尚未发布**：代码在 main 的本地提交里，talebook-go 的截断修复也只在本地工作区；
+发版前先把两个仓库的改动提交/推送，再按阶段 18 配置服务器上的 talebook-go。
 
 **线上状态（2026-11-24 核对）**：线上 `/api/health` 返回 **v1.4.0**，Web 首页 200（v1.4.0 的
 update.sh 已跑过）。**v1.4.1 已发布（Release 7 个附件），但服务器尚未升级** —— 需要执行：

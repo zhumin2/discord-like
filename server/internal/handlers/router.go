@@ -26,10 +26,16 @@ type Server struct {
 	// 同一用户两条消息的最小间隔（SEND_INTERVAL_MS，默认 1000ms，0=关闭）。
 	// 固定窗口限流挡总量，它挡瞬时：防止接入 AI 后高频灌水瞬间打爆服务器。
 	msgCooldown *cooldownLimiter
+
+	// 读书服务反代（BOOKS_BASE 为空则 nil，阅读功能关闭）
+	books *bookProxy
 }
 
 func (s *Server) RegisterRoutes(r *gin.Engine) {
 	r.Use(s.cors())
+
+	// 读书服务（可选）：只在配置了 BOOKS_BASE 时注册
+	s.books = newBookProxy(s)
 
 	r.GET("/api/health", func(c *gin.Context) {
 		c.JSON(200, gin.H{"status": "ok", "version": Version})
@@ -82,6 +88,20 @@ func (s *Server) RegisterRoutes(r *gin.Engine) {
 			authed.GET("/dms", s.ListDMs)
 			authed.POST("/dms/:userId", s.OpenDM)
 			authed.GET("/summary", s.Summary)
+
+			// 读书服务：登录 + 仅服主（BOOKS_OWNER）
+			books := authed.Group("/books", s.requireBooks)
+			{
+				books.GET("", s.BooksList)
+				books.GET("/:sid", s.BooksDetail)
+				books.GET("/:sid/cover", s.BooksCover)
+				books.GET("/:sid/chapters", s.BooksChapters)
+				books.GET("/:sid/content", s.BooksContent)
+				books.GET("/:sid/progress", s.BooksProgress)
+				books.POST("/:sid/progress", s.BooksProgress)
+				books.POST("/:sid/shelf", s.BooksShelf)
+				books.DELETE("/:sid/shelf", s.BooksShelf)
+			}
 		}
 	}
 }

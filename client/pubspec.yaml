@@ -76,6 +76,15 @@ flutter:
         - asset: assets/fonts/NotoSansSC-Regular.ttf
         - asset: assets/fonts/NotoSansSC-Bold.ttf
           weight: 700
+    # 书库元数据（书名/作者/章节名）专用的小字体：只含当前书库用到的字。
+    # Web 端 NotoSansSC 是 GB2312 子集，缺繁体字时 CanvasKit 会去 gstatic 拉
+    # 兜底字体（国内不可达）；用它做 fontFamilyFallback 即可避免。书库新增书籍后
+    # 用 scripts/books/subset_meta_font.py 重新生成。
+    - family: BookMeta
+      fonts:
+        - asset: assets/fonts/BookMeta-Regular.ttf
+        - asset: assets/fonts/BookMeta-Bold.ttf
+          weight: 700
   #       - asset: fonts/TrajanPro.ttf
   #       - asset: fonts/TrajanPro_Bold.ttf
   #         weight: 700
