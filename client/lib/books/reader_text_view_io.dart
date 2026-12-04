@@ -92,9 +92,13 @@ class ReaderPaginator {
     this.fontEpoch = 0,
   });
 
-  /// 首行缩进：Flutter 没有 text-indent，用两个全角空格代替。
+  /// 首行缩进：测量时用两个全角空格占位（TextPainter 不好塞 WidgetSpan，
+  /// 而两个全角空格正好 2em）。**渲染时不能用空格**：TextAlign.justify 会把
+  /// 行首空白裁掉（start 对齐才保留），所以正文用一个 2em 宽的 WidgetSpan 撑开，
+  /// 见 _blockText。
   static const indent = '\u3000\u3000';
-  static const int _indentLen = 2;
+  static const int indentLen = 2;
+  static const double indentEm = 2;
 
   final List<ReaderItem> items;
   final TextStyle style;
@@ -205,7 +209,7 @@ class ReaderPaginator {
 
   static int _offsetOf(ReaderParaLayout lay, int startLine) {
     if (startLine == 0) return 0;
-    return math.max(0, lay.lineStarts[startLine] - _indentLen);
+    return math.max(0, lay.lineStarts[startLine] - indentLen);
   }
 
   ReaderParaLayout _measure(String text) {
@@ -253,7 +257,7 @@ class ReaderPaginator {
     if (a.isEnd) return offset;
     if (a.para < layouts.length) {
       final lay = layouts[a.para];
-      final at = a.offset + _indentLen;
+      final at = a.offset + indentLen;
       for (var k = 0; k + 1 < lay.lineCount; k++) {
         if (lay.lineStarts[k + 1] > at) break;
         offset += pitch;
@@ -609,17 +613,35 @@ class _ReaderTextViewState extends State<ReaderTextView>
   }
 
   Widget _blockText(ReaderBlock b, ReaderParaLayout lay, TextStyle style) {
-    final String text;
     final int? maxLines;
+    final String body;
+    final bool first;
     if (b.startLine == 0) {
-      text = lay.text;
+      // 去掉测量用的全角空格前缀，缩进改用 WidgetSpan 画（justify 会裁掉行首空白）
+      body = lay.text.substring(ReaderPaginator.indentLen);
       maxLines = b.lines == lay.lineCount ? null : b.lines;
+      first = true;
     } else {
-      text = lay.text.substring(lay.lineStarts[b.startLine]);
+      body = lay.text.substring(lay.lineStarts[b.startLine]);
       maxLines = b.startLine + b.lines == lay.lineCount ? null : b.lines;
+      first = false;
     }
-    return Text(
-      text,
+    final span = first
+        ? TextSpan(children: [
+            WidgetSpan(
+              // 只占横向空间：1px 高的占位块不改变行高
+              alignment: PlaceholderAlignment.baseline,
+              baseline: TextBaseline.alphabetic,
+              child: SizedBox(
+                width: style.fontSize! * ReaderPaginator.indentEm,
+                height: 1,
+              ),
+            ),
+            TextSpan(text: body),
+          ])
+        : TextSpan(text: body);
+    return Text.rich(
+      span,
       style: style,
       textAlign: readerTextAlign(widget.spec),
       maxLines: maxLines,
@@ -656,8 +678,16 @@ class _ReaderTextViewState extends State<ReaderTextView>
             return Center(
               child: ConstrainedBox(
                 constraints: BoxConstraints(maxWidth: _cols.width),
-                child: Text(
-                  '${ReaderPaginator.indent}${item.text}',
+                child: Text.rich(
+                  TextSpan(children: [
+                    WidgetSpan(
+                      alignment: PlaceholderAlignment.baseline,
+                      baseline: TextBaseline.alphabetic,
+                      child: SizedBox(
+                          width: style.fontSize! * ReaderPaginator.indentEm, height: 1),
+                    ),
+                    TextSpan(text: item.text),
+                  ]),
                   style: style,
                   textAlign: readerTextAlign(widget.spec),
                   textScaler: TextScaler.noScaling,

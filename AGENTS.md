@@ -644,6 +644,11 @@ v1.4.1 改为橙底 `#FF8A3D`；**当前（2026-11-24 起）为品牌蓝 `#5865F
 49. **打开页面时的路由动画会让平台视图的绝对坐标漂移十几像素**：用 `getBoundingClientRect`
     反查「锚点在第几栏」时，恰好落在栏边界前的锚点会被判到上一栏（重开书回到第 1 页）。
     按半个汉字宽加容差，并在动画结束后（约 350ms）按同一目标再对一次。
+51. **`TextAlign.justify` 会裁掉行首空白**：桌面阅读页原来用「两个全角空格」做首行缩进，
+    两端对齐下一行都缩不进去（左对齐/默认对齐却正常，Web 用 CSS `text-indent` 一直没问题）。
+    修法：测量仍用两个全角空格占位（正好 2em），**渲染改用 2em 宽的 `WidgetSpan`**
+    （`Text.rich`，`alignment: baseline`、高 1px，不改行高）。判断「缩进有没有生效」必须看
+    像素或真实引擎：`flutter test` 用替身字体渲染，量不出宽度差异。
 50. **Flutter Web 的玻璃层会在文档上 `preventDefault` 滚轮事件**：平台视图里的 DOM 想用
     滚轮必须自己 `addEventListener('wheel', …, {passive:false})` 并 `preventDefault`，
     否则滚动/翻页都收不到；另外 `package:web` 只为 `onclick` 一类生成了事件流，
