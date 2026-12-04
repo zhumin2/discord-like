@@ -93,6 +93,8 @@ func (s *Server) RegisterRoutes(r *gin.Engine) {
 			books := authed.Group("/books", s.requireBooks)
 			{
 				books.GET("", s.BooksList)
+				books.POST("/import", s.BooksImport)
+				books.POST("/rescan", s.BooksRescan)
 				books.GET("/:sid", s.BooksDetail)
 				books.GET("/:sid/cover", s.BooksCover)
 				books.GET("/:sid/chapters", s.BooksChapters)
@@ -102,6 +104,7 @@ func (s *Server) RegisterRoutes(r *gin.Engine) {
 				books.POST("/:sid/progress", s.BooksProgress)
 				books.POST("/:sid/shelf", s.BooksShelf)
 				books.DELETE("/:sid/shelf", s.BooksShelf)
+				books.DELETE("/:sid", s.BooksDelete)
 			}
 		}
 	}

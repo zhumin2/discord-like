@@ -16,6 +16,7 @@ import 'dart:math' as math;
 import 'dart:ui_web' as ui_web;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:web/web.dart' as web;
 
 import 'reader_style.dart';
@@ -315,28 +316,35 @@ class _ReaderTextViewState extends State<ReaderTextView>
   /// HtmlElementView 挂载后的头几帧 clientWidth 仍是 0（Flutter 还没摆放平台视图），
   /// 此时排版会把栏宽/栏高算成 0、整章挤成一根栏；所以拿到非零尺寸之前一直用
   /// requestAnimationFrame 重试。
+  ///
+  /// 注意不能依赖 post-frame 回调做重试：阅读页静止时 Flutter 不再产帧，
+  /// post-frame 回调就永远不会执行（表现为正文没有版式、像纯文本）。
   void _afterLayout({required bool keep, ReaderAnchor? anchor}) {
     // 明确给了目标位置就记下来：Web 字体分片是异步加载的，首屏排版时字体可能
     // 还没激活、栏数会变；只要目标位置还没落定，后面每次重排都继续往它上面落。
     if (anchor != null) _pendingAnchor = anchor;
     final job = ++_job;
-    void attempt(int tries) {
+    var tries = 0;
+
+    void run() {
       if (!mounted || job != _job) return;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || job != _job) return;
-        final stage = _stage;
-        final sized = stage != null && stage.clientWidth > 0 && stage.clientHeight > 0;
-        if (!sized && tries < 60) {
-          web.window.requestAnimationFrame(((JSNumber _) => attempt(tries + 1)).toJS);
-          return;
+      final stage = _stage;
+      final sized = stage != null && stage.clientWidth > 0 && stage.clientHeight > 0;
+      if (!sized) {
+        if (++tries < 180) {
+          web.window.requestAnimationFrame(((JSNumber _) => run()).toJS);
         }
-        _listen();
-        _apply();
-        final target = _pendingAnchor ?? (keep ? _currentAnchor() : null);
-        _settle(target);
-      });
+        return;
+      }
+      _listen();
+      _apply();
+      final target = _pendingAnchor ?? (keep ? _currentAnchor() : null);
+      _settle(target);
     }
-    attempt(0);
+
+    // 第一帧等平台视图挂上，之后直接用 rAF 链重试（不经过帧调度）
+    WidgetsBinding.instance.addPostFrameCallback((_) => run());
+    SchedulerBinding.instance.scheduleFrame();
   }
 
   void _apply() {

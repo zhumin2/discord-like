@@ -136,6 +136,34 @@ class BookApi {
     });
   }
 
+  /// 导入一本书（EPUB/TXT）。成功后返回新书，书库里立刻可用。
+  Future<Book> importBook(String filename, Uint8List bytes) async {
+    final req = http.MultipartRequest('POST', _uri('/books/import'))
+      ..headers['Authorization'] = 'Bearer $token'
+      ..files.add(http.MultipartFile.fromBytes('file', bytes, filename: filename));
+    final streamed = await _http.send(req).timeout(const Duration(minutes: 3));
+    final resp = await http.Response.fromStream(streamed);
+    final r = _decode(resp) as Map<String, dynamic>;
+    return Book.fromJson(Map<String, dynamic>.from(r['book'] as Map));
+  }
+
+  /// 删除一本书（文件 + 索引）。不可撤销。
+  Future<void> deleteBook(String sid) async {
+    final resp = await _http
+        .delete(_uri('/books/$sid'), headers: _headers)
+        .timeout(const Duration(seconds: 30));
+    _decode(resp);
+  }
+
+  /// 重新扫描书库目录（手动放书进去后不用重启服务），返回书的总数。
+  Future<int> rescan() async {
+    final resp = await _http
+        .post(_uri('/books/rescan'), headers: _headers)
+        .timeout(const Duration(seconds: 60));
+    final r = _decode(resp) as Map<String, dynamic>;
+    return (r['total'] as num?)?.toInt() ?? 0;
+  }
+
   /// 封面字节（内存缓存；返回 null 表示没有封面/拉取失败）。
   Future<Uint8List?> cover(String sid) {
     return _coverFutures.putIfAbsent(sid, () async {

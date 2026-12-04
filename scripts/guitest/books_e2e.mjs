@@ -425,8 +425,8 @@ if (tocIsLong) {
 }
 await page.keyboard.press('Escape');
 await sleep(1500);
-// 书库页的标志：右上角「刷新」按钮（搜索框的 hint 不进语义树）
-check(await hasText('刷新'), '返回书库');
+// 书库页的标志：右上角「重新扫描书库」按钮（搜索框的 hint 不进语义树）
+check(await hasText('重新扫描书库') || await hasText('书库'), '返回书库');
 // 本机保存的页内位置（调试用：重开后要按它回到同一页）
 console.log('   [anchor]', await page.evaluate(() => {
   const k = Object.keys(localStorage).find((x) => x.startsWith('reader_anchor_'));
@@ -537,7 +537,66 @@ const prefs = JSON.parse(await page.evaluate(() => localStorage.getItem('reader_
 check(prefs.columnMode === 'single' && prefs.align === 'justify' && prefs.sideMargin === 16,
     `版式偏好已持久化（${JSON.stringify({ columnMode: prefs.columnMode, align: prefs.align, sideMargin: prefs.sideMargin })}）`);
 
-// 11) 书库流程不依赖外网资源（主界面原有请求与阅读无关）
+// 11) 书库管理：导入 TXT（API）→ 点「重新扫描书库」出现在列表 → 从卡片删除
+step = 'manage';
+await page.keyboard.press('Escape');
+await sleep(1500);
+check(await hasText('书库') || await hasText('刷新'), '回到书库页');
+const NL = String.fromCharCode(10);
+// 首行要符合 talebook-go 的章节正则（第X章…），书名就取这一行，方便在网格里认出来
+const marker = '第一章 E2E导入测试';
+const body = [marker, ...Array(40).fill('这是端到端测试导入的正文段落。'), '第二章 结尾', '结束。'].join(NL) + NL;
+const beforeTotal = (await api('/books?size=100', token)).total;
+const fd = new FormData();
+fd.append('file', new Blob([body], { type: 'text/plain' }), 'e2e-upload.txt');
+const impRes = await fetch(API + '/books/import', {
+  method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: fd,
+});
+const impJson = await impRes.json();
+check(impRes.ok && impJson.book, `导入接口成功（${impRes.status}，新增《${String(impJson.book?.title ?? '').slice(0, 10)}》）`);
+const afterImport = await api('/books?size=100', token);
+check(afterImport.total === beforeTotal + 1, `导入后书库多一本（${beforeTotal} → ${afterImport.total}）`);
+const imported = afterImport.items.find((b) => b.stable_id === impJson.book?.stable_id);
+
+// UI：点「重新扫描书库」刷新列表，新书应出现在网格里
+check(await clickLabel('重新扫描书库'), '点击「重新扫描书库」');
+await sleep(2500);
+check(!!imported && (await hasText(imported.title)), '网格里出现新导入的书');
+
+if (imported) {
+  // 点这本书卡片上的删除按钮（同一张卡片里离书名最近的那个「删除书籍」）
+  const title = imported.title;
+  const clicked = await page.evaluate(([title, tip]) => {
+    const sem = [...document.querySelectorAll('flt-semantics')];
+    const titleEl = sem.find((e) => (e.textContent || '').includes(title));
+    const dels = sem.filter((e) => (e.getAttribute('aria-label') || '').includes(tip));
+    if (!titleEl || !dels.length) return false;
+    const tr = titleEl.getBoundingClientRect();
+    let best = null;
+    for (const d of dels) {
+      const r = d.getBoundingClientRect();
+      const dist = Math.abs(r.x - tr.x) + Math.abs(r.y - tr.y);
+      if (!best || dist < best.dist) best = { dist, r };
+    }
+    if (!best) return false;
+    const cx = best.r.x + best.r.width / 2, cy = best.r.y + best.r.height / 2;
+    return { x: cx, y: cy };
+  }, [title, '删除书籍']);
+  if (clicked) await page.mouse.click(clicked.x, clicked.y);
+  else {
+    const del = await rectOf('删除书籍');
+    if (del) await page.mouse.click(del.x + del.w / 2, del.y + del.h / 2);
+  }
+  await sleep(1200);
+  check(await hasText('删除书籍'), '弹出删除确认');
+  check(await clickLabel('删除'), '确认删除');
+  await sleep(2500);
+  const afterDelete = await api('/books?size=100', token);
+  check(afterDelete.total === beforeTotal, `删除后书库恢复（${afterDelete.total} 本）`);
+  check(!(afterDelete.items || []).some((b) => (b.title || '').includes(marker)), '列表里已没有这本书');
+}
+
+// 12) 书库流程不依赖外网资源（主界面原有请求与阅读无关）// 12) 书库流程不依赖外网资源（主界面原有请求与阅读无关）
 const afterBooks = external.filter((e) => e.step !== 'main');
 check(afterBooks.length === 0, `书库流程无外部请求（${afterBooks.length} 个）`);
 for (const e of afterBooks) console.log('   [external]', e.step, e.url.split('/').pop().slice(0, 60));

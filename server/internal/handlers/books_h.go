@@ -19,6 +19,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -32,10 +33,10 @@ import (
 )
 
 const (
-	bookTokenTTL  = 10 * time.Minute
-	bookMaxBody   = 32 << 20 // 32MB，防止上游异常响应把内存打满
-	bookGzipMin   = 512      // 小于这个不值得压缩
-	bookOwnerKey  = "booksUsername"
+	bookTokenTTL = 10 * time.Minute
+	bookMaxBody  = 32 << 20 // 32MB，防止上游异常响应把内存打满
+	bookGzipMin  = 512      // 小于这个不值得压缩
+	bookOwnerKey = "booksUsername"
 )
 
 type bookProxy struct {
@@ -310,4 +311,101 @@ func (s *Server) BooksShelf(c *gin.Context) {
 	}
 	// talebook-go 的书架接口是 /v1/me/shelf/{sid}（不是 /v1/books/...）
 	s.bookUpstream(c, "/v1/me/shelf/"+url.PathEscape(sid))
+}
+
+// ---------- 书库管理（导入 / 删除 / 重扫） ----------
+
+const bookImportMax = 200 << 20 // 与 talebook-go 的上限一致
+
+// BooksImport 接收客户端上传的 EPUB/TXT，转成 multipart 转发给 talebook-go。
+// 文件先落到内存上限内再转发：单本最大 200MB，超出直接 413。
+func (s *Server) BooksImport(c *gin.Context) {
+	p := s.books
+	fileHeader, err := c.FormFile("file")
+	if err != nil {
+		fail(c, 400, "缺少文件（字段 file）")
+		return
+	}
+	if fileHeader.Size > bookImportMax {
+		fail(c, 413, "文件太大（上限 200MB）")
+		return
+	}
+	src, err := fileHeader.Open()
+	if err != nil {
+		fail(c, 400, "文件读取失败")
+		return
+	}
+	defer src.Close()
+
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	part, err := mw.CreateFormFile("file", fileHeader.Filename)
+	if err != nil {
+		fail(c, 500, "构建上传请求失败")
+		return
+	}
+	if _, err := io.Copy(part, io.LimitReader(src, bookImportMax)); err != nil {
+		fail(c, 400, "文件读取失败")
+		return
+	}
+	_ = mw.Close()
+
+	target := *p.base
+	target.Path = strings.TrimRight(target.Path, "/") + "/v1/books/import"
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 120*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target.String(), &buf)
+	if err != nil {
+		fail(c, 500, "构建书库请求失败")
+		return
+	}
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.Header.Set("Authorization", "Bearer "+p.token(auth.UserID(c), c.GetString(bookOwnerKey)))
+
+	resp, err := p.client.Do(req)
+	if err != nil {
+		fail(c, 502, "书库服务不可用")
+		return
+	}
+	defer resp.Body.Close()
+	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	c.Data(resp.StatusCode, "application/json; charset=utf-8", data)
+}
+
+// BooksDelete 删除一本书（文件 + 索引）。
+func (s *Server) BooksDelete(c *gin.Context) {
+	sid := c.Param("sid")
+	if !validBookID(sid) {
+		fail(c, 400, "书籍 ID 无效")
+		return
+	}
+	s.bookMutation(c, http.MethodDelete, "/v1/books/"+url.PathEscape(sid)+"/delete")
+}
+
+// BooksRescan 重新扫描书库目录（往目录里手动放书之后用）。
+func (s *Server) BooksRescan(c *gin.Context) {
+	s.bookMutation(c, http.MethodPost, "/v1/books/rescan")
+}
+
+// bookMutation 转发一个无请求体的写操作，把上游的状态码与响应原样带回。
+func (s *Server) bookMutation(c *gin.Context, method, v1Path string) {
+	p := s.books
+	target := *p.base
+	target.Path = strings.TrimRight(target.Path, "/") + v1Path
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 60*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, method, target.String(), nil)
+	if err != nil {
+		fail(c, 500, "构建书库请求失败")
+		return
+	}
+	req.Header.Set("Authorization", "Bearer "+p.token(auth.UserID(c), c.GetString(bookOwnerKey)))
+	resp, err := p.client.Do(req)
+	if err != nil {
+		fail(c, 502, "书库服务不可用")
+		return
+	}
+	defer resp.Body.Close()
+	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	c.Data(resp.StatusCode, "application/json; charset=utf-8", data)
 }
