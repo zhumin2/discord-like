@@ -10,6 +10,50 @@
 
 ---
 
+## 〇、当前进度速览（新 agent 先看这里）
+
+**代码状态**：`main` 干净，最新提交 `19fc749`（chore: 忽略本地 dist/）。已推送到
+`git@github.com:zhumin2/discord-like.git`；tag **v1.4.2** 已推送并生成 Release
+（<https://github.com/zhumin2/discord-like/releases/tag/v1.4.2>，7 个附件，release-web 与
+release-clients 两条 CI 均 success）。`zhumin2/talebook-go` 的 main 也已推送（`1398fb4`）。
+
+**线上状态**：`129.226.159.168` 上跑的还是 **v1.4.1**，且未配置读书服务。要升到 v1.4.2 需要
+用户手动执行三件事（本机没有 SSH 凭据，见第六节）：
+
+```bash
+# 1) Chord 本体
+sudo curl -fLo /opt/chord/update.sh https://github.com/zhumin2/discord-like/releases/latest/download/update.sh
+sudo bash /opt/chord/update.sh server
+sudo bash /opt/chord/update.sh web
+curl -s http://129.226.159.168:8081/api/health        # 应为 v1.4.2
+
+# 2) talebook-go 换新二进制（新增了章节插图 / 书库管理接口）
+#    本机已编译好：dist/talebook-go-linux-amd64（静态，8.3MB，
+#    sha256 9628b244b3cfa4a7a8f2c41d1e026f1de83afa063e6bc440932a88d1c9c6cf0a）
+sudo systemctl stop talebook-go
+sudo cp talebook-go-linux-amd64 /opt/talebook/talebook-go
+sudo chmod +x /opt/talebook/talebook-go && sudo chown root:talebook /opt/talebook/talebook-go
+sudo systemctl start talebook-go
+curl -s http://127.0.0.1:8082/api/user/info           # 有 JSON 即可
+#    ⚠️ 不要重跑它自己的 deploy.sh：会把 LISTEN_ADDR 改回 0.0.0.0
+
+# 3) Chord 后端 .env 配 BOOKS_*（不配就没有「阅读」入口），然后重启
+sudo systemctl restart chord-server
+```
+
+**本机联调怎么起**（2026-12-04 的临时环境，端口与线上一致）：
+- MySQL 3306（root 无密码）；`server` 目录下 `go run ./cmd/server`，环境变量
+  `BOOKS_BASE=http://127.0.0.1:8082 BOOKS_JWT_SECRET=chord-books-test-secret BOOKS_OWNER=alice`
+- talebook-go：`Temp\talebook-verify\bin\talebook-go.exe --books=<书库副本> --addr=127.0.0.1:8082`
+  （书库副本 `Temp\talebook-verify\books`，29 本；原始书库 `F:\code\talebook\.local\go-talebook\books`）
+- Web：`server/serveweb.exe -dir ../client/build/web -port 3000`
+- 演示账号 alice/bob/carol 密码均 `123456`；本地把 `BOOKS_OWNER` 设成 alice 方便自动化测试
+
+**验证怎么跑**：`cd client && flutter test`（18 个）、`cd server && go test ./...`、
+`cd scripts/guitest && node books_e2e.mjs`（读书全流程，需上述三个服务在跑）。
+
+---
+
 ## 一、项目是什么
 
 **Chord** —— 模仿 Discord 的实时聊天产品，可自托管，中文优先。当前状态：**v1.1.0 已上线运行**。
@@ -78,9 +122,10 @@
 ├── scripts/guitest/           GUI 黑盒走查（playwright-core + 无头 Edge）
 ├── scripts/fonts/             阅读页字体子集与 woff2 分片生成（subset_reader_font.py）
 ├── scripts/books/             书库元数据字体子集（subset_meta_font.py）
+├── scripts/brand/             品牌图标生成（make_logo.py：蓝底白图案 → 各平台尺寸）
 ├── chord.sh / chord.bat       本地服务管理
 ├── docker-compose.yml         mysql + redis（有 Docker 的环境用）
-└── （不进仓库）dist/          本地构建产物：客户端安装包（Release 用）
+└── （不进仓库）dist/          本地构建产物：客户端安装包 / 服务器用二进制（如 talebook-go-linux-amd64）
     （不进仓库）runtimes/      便携工具链 + gh.exe
 ```
 
@@ -346,6 +391,25 @@ UI（头像改成红色后消息/成员/底栏即时变色、@bo + Tab → "@bob
 验证：`scripts/guitest/books_e2e.mjs` **ALL PASS**（阅读入口→书库列表→DOM 正文→翻章→字号→目录→进度回写→全程无外部字体请求）；
 bob（非服主）访问 403 且界面不显示入口；未配置 `BOOKS_BASE` 的实例返回 404；`go vet`/`go test` 通过；
 Windows 客户端构建通过。
+
+### 阶段 21：v1.4.2 发布（2026-12-04）
+
+阶段 18–20 的改动一起打包成 **v1.4.2** 发布：
+
+- `main` 推到 GitHub，打 tag **v1.4.2**（annotated），推送后 GitHub Actions
+  `release-web` 与 `release-clients` 并行构建，两条均 success
+- Release 7 个附件（与历史版本一致）：`chord-web-update.tar.gz`、`chord-deploy.tar.gz`、
+  `update.sh`、`chord-windows-x64.zip`、`chord-arm64.apk`、`chord-armv7.apk`、
+  `chord-universal.apk`
+- `zhumin2/talebook-go` main 同步推送（`1398fb4`），本机交叉编译了
+  `dist/talebook-go-linux-amd64`（静态、8.3MB）供服务器替换；`dist/` 已加进 `.gitignore`
+- 面向用户的说明：`docs/RELEASE-v1.4.2.md`
+- 发布前跑过：`go vet ./...` / `go test ./...`、`flutter analyze`（0 error）、
+  `flutter test`（18 个）、`books_e2e.mjs`（ALL PASS）
+
+**尚未完成（需要用户操作）**：线上服务器升级到 v1.4.2（见第〇节的三步），
+Android 真机未验（本地只跑了 Web 端 e2e），本机从 Release 下载附件时连接被重置
+（跨境问题）故未解包复核附件内容——CI 自身的「产物含版本号」校验已通过。
 
 ### 阶段 20：v1.4.2 品牌图标 + 书库管理（2026-12-04）
 
@@ -843,7 +907,11 @@ for i in $(seq 1 11); do curl -s -o /dev/null -w "%{http_code} " -X POST <api>/a
   无外部请求）。脚本会自己挑一本「某章 ≥2500 字且后面还有一章」的书来测，测试账号用
   `BOOKS_TEST_USER`（默认 alice，本地 `BOOKS_OWNER` 是别人时覆盖）
 - **阅读页单测**：`cd client && flutter test test/reader_paginator_test.dart test/reader_view_test.dart`
-  （分栏/锚点/孤行/滚动/字号重排，不需要起服务）
+  （分栏/锚点/孤行/滚动/字号重排/插图，不需要起服务）
+- **桌面端文字渲染**别只靠 `flutter test` 断言 `Text.data`：测试环境用替身字体，量不出
+  缩进/字距这类像素差异。要验证渲染，起一个临时 Flutter Web 工程，把
+  `reader_text_view_io.dart` 拷进去直接用（CanvasKit 与 Windows 同为 Skia 排版），
+  截图后按像素量最左字符位置（阶段 21 修 justify 缩进时就是这么定位的）。
 - **GUI 黑盒**：`scripts/guitest/walk.mjs` / `final-walk.mjs`（双账号实时消息、双视口、截图）；
   `v141_regression.mjs`（12 项回归：默认频道/搜索范围/齿轮与删除/禁言图标/编辑回车/跨作者选择/
   粘贴与拖放/取消选择文件，无头 Edge 全自动断言）
@@ -857,20 +925,17 @@ for i in $(seq 1 11); do curl -s -o /dev/null -w "%{http_code} " -X POST <api>/a
 
 ## 十、已知限制 / 待办
 
-**v1.4.2 已发布（2026-12-04）**：Release 含 7 个附件；talebook-go 的截断/插图/书库管理改动
-已推到 `zhumin2/talebook-go` main。服务器升级：`update.sh server` + `update.sh web`，
-并按阶段 18 配置 talebook-go 与 `BOOKS_*`（未配置则没有「阅读」入口）。
-
-**线上状态（2026-11-24 核对）**：线上 `/api/health` 返回 **v1.4.0**，Web 首页 200（v1.4.0 的
-update.sh 已跑过）。**v1.4.1 已发布（Release 7 个附件），但服务器尚未升级** —— 需要执行：
-```bash
-sudo curl -fLo /opt/chord/update.sh https://github.com/zhumin2/discord-like/releases/latest/download/update.sh
-sudo bash /opt/chord/update.sh server   # 默认频道权限 / 删除频道 / 搜索按频道 / 冷却逻辑
-sudo bash /opt/chord/update.sh web      # 新图标 + 12 项修复
-curl -s http://129.226.159.168:8081/api/health   # 应为 v1.4.1
-```
-核对线上 Web 版本：`curl -s http://129.226.159.168:3000/flutter_bootstrap.js | grep -oE "main\.dart\.[a-f0-9]+\.js"`
+**线上状态（2026-12-04 核对）**：线上 `/api/health` 返回 **v1.4.1**（v1.4.1 已升级过），
+但**读书服务未配置，v1.4.2 也还没上**。升级到 v1.4.2 的三步见第〇节（Chord server/web、
+talebook-go 换二进制、`.env` 配 `BOOKS_*`）。核对线上 Web 版本：
+`curl -s http://129.226.159.168:3000/flutter_bootstrap.js | grep -oE "main\.dart\.[a-f0-9]+\.js"`
 与 Release 包内文件名比对。
+
+**v1.4.2 遗留**：
+- 线上部署（见上）与 Android 真机验证未做
+- 书库管理只做了导入/删除/重扫/排序，**不能编辑书名/作者**（要改得改 EPUB 元数据）
+- 双页模式在窗口 <480px 时自动退回单页；极端窄屏（手机竖屏）别指望两页
+- 阅读页插图在超长章节里每章取图会随缓存上限（24 张）淘汰，翻回旧章会重新下载
 
 **v1.1 遗留**：TLS 待域名（`deploy/caddy/Caddyfile` 已就绪）；CDN 未接入；每日备份 cron 未配置；
 APK 为 debug 签名；Windows 无代码签名。
