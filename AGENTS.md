@@ -329,7 +329,7 @@ UI（头像改成红色后消息/成员/底栏即时变色、@bo + Tab → "@bob
 | 后端 | `internal/handlers/books_h.go`：反代 + token 换发 + gzip；路由 `/api/books`（列表）、`/:sid`（详情）、`/:sid/cover|chapters|content|progress`、`/:sid/shelf`；单测 `books_test.go`（token 形状/ID 校验/gzip 判定） |
 | 客户端 | `lib/books/`：`book_api`（经 Chord 反代）、`book_models`、`book_providers`（探测可用性）、`books_screen`（封面网格+搜索）、`reader_screen`（目录抽屉/上下章/字号 14–28/进度同步）、`reader_text_view*`；左侧栏「阅读」入口（探测成功才显示，非服主自动隐藏） |
 | Web 正文 | **DOM 文本层**（`HtmlElementView` + `textContent` + 系统字体）：书籍正文量大且不可控，不能依赖 CanvasKit 的 GB2312 子集字体（缺繁体→gstatic 兜底，国内不可达）。Windows/Android 用 `SelectableText`（全量字体） |
-| 元数据字体 | `BookMeta-Regular/Bold.ttf`（约 107KB/字重）：从全量字体抽出书名/作者/章节名用到的 183 个字，作为 `fontFamilyFallback: ['BookMeta']`；`scripts/books/subset_meta_font.py --books <书库>` 可重新生成（新增书籍后跑一遍） |
+| 元数据字体 | `BookMeta-Regular/Bold.ttf`（约 150KB/字重，随书库变化）：从全量字体抽出书名/作者/章节名用到的字（当前 29 本约 424 字），作为 `fontFamilyFallback: ['BookMeta']`；`scripts/books/subset_meta_font.py --books <书库>` 可重新生成（新增书籍后跑一遍） |
 
 **talebook-go 侧修复**（另一个仓库，已改本地工作区）：
 1. `epub_chapters.go` 的 zip 条目从「一次 Read」改为 `io.ReadAll`——实测 63 章里 **14 章**被截断（返回长度卡在约 1 万字，实际最长 6 万字），修后 63/63 与完整文本逐字一致；

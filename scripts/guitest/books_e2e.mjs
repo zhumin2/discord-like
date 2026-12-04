@@ -5,7 +5,7 @@
 //   2. Chord 后端 8081 带 BOOKS_BASE=http://127.0.0.1:8082
 //      BOOKS_JWT_SECRET=<与 talebook-go 的 TALEBOOK_JWT_SECRET 相同> BOOKS_OWNER=alice
 //   3. serveweb 在 3000
-//   4. alice/123456 存在（演示数据）
+//   4. BOOKS_OWNER 对应的测试账号存在（默认 alice/123456，可用 BOOKS_TEST_USER 覆盖）
 // 运行： cd scripts/guitest && node books_e2e.mjs
 import { createRequire } from 'node:module';
 const require = createRequire(new URL('./', import.meta.url));
@@ -41,7 +41,10 @@ const login = async (u) => (await (await fetch(API + '/auth/login', {
   body: JSON.stringify({ username: u, password: '123456' }),
 })).json()).token;
 
-const token = await login('alice');
+// 默认用演示账号 alice；本地把 BOOKS_OWNER 设成别的账号时可覆盖：
+//   BOOKS_TEST_USER=pig node books_e2e.mjs
+const testUser = process.env.BOOKS_TEST_USER || 'alice';
+const token = await login(testUser);
 const books = await api('/books?size=100', token);
 const first = books.items[0];
 const chapters = (await api(`/books/${first.stable_id}/chapters`, token)).chapters || [];
