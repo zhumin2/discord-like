@@ -53,6 +53,14 @@ jobs:
           flutter build web --release --no-web-resources-cdn --web-content-hash \
             --dart-define=CHORD_VERSION=$CHORD_VERSION
 
+      # 阅读页字体（ChordKai/Bitter TTF）只有桌面/移动端在运行时经 FontLoader 加载；
+      # Web 端正文走 DOM 层，用 web/fonts/reader 下的 woff2 分片。pubspec 的资源声明
+      # 不分平台，产物里会多出这份 4MB 的 TTF，打包前删掉（Web 代码从不请求它）。
+      - name: Strip desktop-only reader fonts from web output
+        run: |
+          rm -fv client/build/web/assets/assets/fonts/ChordKai.*.ttf \
+                 client/build/web/assets/assets/fonts/Bitter.*.ttf
+
       - name: Build serveweb (linux/amd64)
         working-directory: server
         run: |

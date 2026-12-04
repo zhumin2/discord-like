@@ -38,6 +38,15 @@ func contentTypeFor(p string) string {
 		return "image/svg+xml"
 	case ".wasm":
 		return "application/wasm"
+	// 阅读页字体分片（client/web/fonts/reader）：显式声明，不依赖服务器的 mime 库
+	case ".woff2":
+		return "font/woff2"
+	case ".woff":
+		return "font/woff"
+	case ".ttf":
+		return "font/ttf"
+	case ".otf":
+		return "font/otf"
 	}
 	return ""
 }
@@ -64,6 +73,11 @@ func cacheControl(p string) string {
 	}
 	if hashedAssetRe.MatchString(p) {
 		return "public, max-age=31536000, immutable"
+	}
+	// 字体分片的文件名带内容哈希（上面已长缓存）；索引它们的 reader.css 不带哈希，
+	// 重新生成字体后它指向的文件名会变，必须每次协商，否则会去拿已经不存在的分片
+	if strings.HasPrefix(p, "/fonts/") {
+		return "no-cache"
 	}
 	if strings.HasPrefix(p, "/assets/") ||
 		strings.HasPrefix(p, "/canvaskit/") ||

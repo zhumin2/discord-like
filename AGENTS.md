@@ -1,8 +1,9 @@
 # AGENTS.md — Chord 项目交接文档
 
 > 面向接手本项目的 AI agent / 开发者：项目全貌、**完整历史**、线上运行事实、已知坑、资产与发布流程。
-> 最后更新：2026-12-03（**v1.4.2 开发完成待发布**：集成 talebook-go 阅读功能；
-> 上一发布版本 v1.4.1，线上服务器仍需执行 `update.sh server` + `update.sh web`）
+> 最后更新：2026-12-04（**v1.4.2 开发完成待发布**：集成 talebook-go 阅读功能，阅读页排版与字体
+> 已按 moke/Readest 重做（阶段 19）；上一发布版本 v1.4.1，线上服务器仍需执行
+> `update.sh server` + `update.sh web`）
 >
 > 📌 配套文档：[产品规格 docs/PRD.md](docs/PRD.md) ｜ [开发路线图 docs/ROADMAP.md](docs/ROADMAP.md)
 > ｜ [面向用户的发布说明 docs/RELEASE-v1.4.1.md](docs/RELEASE-v1.4.1.md)（历史：v1.4.0、v1.3.8、v1.1.0）
@@ -27,7 +28,8 @@
 **图片/文件上传（v1.1）**、**限流（v1.1）**、**gzip 压缩（v1.1）**、
 **消息搜索/跳转定位（v1.4）**、**频道发言权限/改名/删除（v1.3.5+）**、**禁言提示**、
 **粘贴/拖放文件（v1.4.1）**、**跨消息选择复制（v1.3.5+）**、**头像上传/压缩/缓存**、
-**电子书阅读（v1.4.2，集成 talebook-go，仅服主）**。
+**电子书阅读（v1.4.2，集成 talebook-go，仅服主；排版/字体仿 moke：左右翻页、霞鹜文楷 + Bitter、
+11 套主题、字号/明暗/底色可调）**。
 
 **演示账号**：alice / bob / carol，密码均 `123456`；演示服务器邀请码 `demo2024`。
 
@@ -61,6 +63,10 @@
 │   ├── lib/file_picker*.dart      **v1.1 文件选择（条件导入，零插件）**
 │   ├── lib/widgets/               composer（含 📎）/ rich_text（含图片渲染）/ message_tile …
 │   ├── lib/screens/               chat_area / home_shell / login_screen
+│   ├── lib/books/                 读书（书库/阅读页）：reader_style（版式常量与主题）、
+│   │                              reader_text_core（锚点/控制器）、reader_text_view_io|web
+│   ├── assets/fonts/              ChordKai.ttf / Bitter.ttf（阅读正文，OFL，运行时加载）
+│   ├── web/fonts/reader/          Web 正文的 woff2 分片 + reader.css（unicode-range）
 │   ├── android/                   **v1.1 补生成**（MainActivity.kt 含 SAF 文件选择通道 chord/file）
 │   └── windows/runner/            flutter_window.cpp **含 GetOpenFileNameW 通道 chord/file**
 ├── gui/                       服务管理控制台（独立 Flutter Windows 工程）
@@ -71,6 +77,8 @@
 │   └── 部署说明.md
 ├── docs/                      PRD.md（产品规格）/ ROADMAP.md（路线图）/ RELEASE-v1.1.0.md（用户向说明）
 ├── scripts/guitest/           GUI 黑盒走查（playwright-core + 无头 Edge）
+├── scripts/fonts/             阅读页字体子集与 woff2 分片生成（subset_reader_font.py）
+├── scripts/books/             书库元数据字体子集（subset_meta_font.py）
 ├── chord.sh / chord.bat       本地服务管理
 ├── docker-compose.yml         mysql + redis（有 Docker 的环境用）
 └── （不进仓库）dist/          本地构建产物：客户端安装包（Release 用）
@@ -340,6 +348,55 @@ UI（头像改成红色后消息/成员/底栏即时变色、@bo + Tab → "@bob
 bob（非服主）访问 403 且界面不显示入口；未配置 `BOOKS_BASE` 的实例返回 404；`go vet`/`go test` 通过；
 Windows 客户端构建通过。
 
+### 阶段 19：v1.4.2 阅读页排版改成 moke 风格（2026-12-04）
+
+用户要求「阅读功能的排版和字体模仿 moke」（https://github.com/talebook/moke）。
+moke 自己不做正文渲染——它内嵌的是 **Readest**（`hehetoshang/readest-reader` 固定在
+`0b75933`，基于 foliate-js）。所以照着 Readest 的默认值重做了阅读页：
+
+| 项 | moke/Readest 的值 | 落地位置 |
+|---|---|---|
+| 字号 / 行高 | 16px（手机 ×1.25）、行高 1.6、`leadingDistribution.even` | `reader_style.dart` `ReaderTypography` |
+| 段落 | 首行缩进 2em、段距 1em、**两端对齐**、orphans/widows 2（中文 1） | Web 用 CSS，桌面用全角空格缩进 + `TextAlign.justify` |
+| 版式 | 单栏上限 720px，宽屏自动两栏（5% 栏距）；页眉 44px 居中章名、页脚 44px 右对齐页码 `x / y` | `ReaderColumns` / `ReaderTypography.bandHeight` |
+| 翻页 | 默认**左右翻页**（分页），可切「上下滚动」；左右 1/3 点按、中间呼出工具栏，←/→/空格、滚轮、横划都能翻 | `reader_screen.dart` + 两个正文视图 |
+| 配色 | 11 套主题（白/灰/纸黄/护眼绿/樱粉/天蓝/Solarized/Gruvbox/Nord/高对比/晚霞），明暗跟随系统或手动固定 | `readerThemes`、`ReaderBrightness` |
+| 字体 | 西文 **Bitter**，中文 **霞鹜文楷屏幕阅读版**（Readest 的 `defaultCJKFont`） | `ChordKai.ttf` / `Bitter.ttf` / `web/fonts/reader/*` |
+| 工具 | 工具栏放书名+章名、目录、排版面板（字号滑杆/明暗/底色/翻页方式）；偏好存本机 KV | `_TypographySheet`、`ReaderPrefs` |
+
+**字体打包（OFL 合规 + 带宽）**：`scripts/fonts/subset_reader_font.py` 从官方
+`LXGWWenKaiGBScreen.ttf`（v1.530，sha256 校验）与 `Bitter[wght].ttf` 生成——
+霞鹜文楷声明了保留字体名（LXGW/霞鹜/…），子集属于 Modified Version，**必须改名**，
+所以对外叫 `ChordKai`（字体内 name 表已清掉原名，版权与许可原文保留）。
+- 桌面/移动：`client/assets/fonts/ChordKai.ttf`（4.2MB，8788 字形）+ `Bitter.ttf`（44KB），
+  运行时用 `FontLoader` 加载——**不能写进 pubspec 的 `fonts:`**，否则 Flutter Web 启动时
+  会把声明的字体全部下载（web 引擎 `loadAssetFonts` 没有 lazy）。
+- Web：`client/web/fonts/reader/` 下 49 个 woff2 分片 + `reader.css`（unicode-range）。
+  书库用字按频率切片（每片 150 字），浏览器只下载当前章节用到的分片：最高频 1000 字
+  约 270KB、2000 字约 570KB；书库外的常用简繁体按码位切 18 片（1.2MB，几乎用不到）。
+- 许可说明随字体打包：`client/assets/fonts/LICENSES-reader.txt`。
+- 书库新增书籍后重跑脚本（会重新切片并带内容哈希文件名）。
+- CI：`release-web` 在打包前删掉 Web 产物里那份桌面专用 TTF（约 4MB，Web 代码从不请求）。
+
+**实现要点**：
+- Web 正文仍是 DOM 文本层（沿用阶段 18 的理由：避开 CanvasKit 缺字拉 gstatic），
+  分页用 CSS 多栏：`#chord-reader-columns{height:<栏高>;column-count:1;column-fill:auto}`，
+  多出来的栏横向溢出，翻页就是 `translateX(-页宽)`。**容器必须有确定高度**，否则所有文字
+  挤在一根超长栏里、根本不出页。
+- 桌面/移动正文用 Flutter 文本：`ReaderPaginator`（TextPainter 测行数 → 按栏高切块）
+  + `PageView` 翻页；长章节分批排版（首屏先排一屏，其余帧间继续），重排时用
+  `ReaderAnchor(段, 段内偏移)` 保住位置。
+- 页内位置只存本机（`reader_anchor_<bookId>`，300ms 节流 + 退出时立即落盘），
+  章进度仍写服务器。
+
+验证：`scripts/guitest/books_e2e.mjs` **ALL PASS**（连跑 6 次稳定）——排版参数
+（16px / 25.6px 行高 / 两端对齐 / 2em 缩进 / 1em 段距 / 白底 #fff 字 #171717）、字体分片
+按需加载（26 片）、点按与键盘翻页、工具栏、排版面板（字号 17px 后仍停原页）、纸黄主题、
+上下滚动 + 滚轮、换章、目录跳转、进度回写、重开书回到第 2 页、全程无外部请求。
+`client/test/reader_paginator_test.dart`（8 个）+ `reader_view_test.dart`（4 个）覆盖
+分栏/锚点/孤行/滚动/字号重排；`flutter analyze` 无 error；`go vet`/`go test` 通过；
+Windows 构建通过（`app.so` 已刷新；`chord_client.exe` 只是 runner 外壳，时间戳不变）。
+
 ### 阶段 17：v1.4.1 回归修复（2026-11-24，12 项用户反馈）
 
 v1.4.0 上线后用户列出 12 项回归/新问题，全部修复并用 `scripts/guitest/v141_regression.mjs`
@@ -536,6 +593,24 @@ v1.4.1 改为橙底 `#FF8A3D`；**当前（2026-11-24 起）为品牌蓝 `#5865F
     Chord 的 token 是 `uid`；两边默认端口还都是 8081。正确做法是 Chord 后端校验登录 +
     服主身份，再用 `uid` 换发一个短时（10 分钟）`sub` token 转发，顺便补 gzip；
     两个仓库的 secret 只需在服务器本机共享，不下发客户端。
+46. **CSS 多栏分页的容器必须有确定高度**：`column-count` + `column-fill:auto` 只有在
+    栏高确定时才会「排满一栏往右长下一栏」；高度留 auto 时所有文字挤在一根超长栏里，
+    `scrollWidth` 也只有一屏，表现是「正文只显示第一屏、翻页没反应」。
+    Web 阅读页里栏高取平台视图的 `clientHeight`。
+47. **HtmlElementView 挂载后的头几帧 `clientWidth` 是 0**：此时排版会把栏宽/栏高算成 0，
+    整章挤成一根栏。要等到 `clientWidth>0 && clientHeight>0` 再排版（用
+    `requestAnimationFrame` 重试），不能只等一个 post-frame。
+48. **Flutter Web 会一次性下载 pubspec `fonts:` 里声明的所有字体**：web 引擎的
+    `SkiaFontCollection.loadAssetFonts` 没有按需加载。想让某个字体只在用时才加载（比如
+    阅读页的 ChordKai，4MB），就把它放进 `assets:` 由 `FontLoader` 运行时加载；
+    Web 端更好的是自己发 woff2 + `unicode-range` 让浏览器按字取片。
+49. **打开页面时的路由动画会让平台视图的绝对坐标漂移十几像素**：用 `getBoundingClientRect`
+    反查「锚点在第几栏」时，恰好落在栏边界前的锚点会被判到上一栏（重开书回到第 1 页）。
+    按半个汉字宽加容差，并在动画结束后（约 350ms）按同一目标再对一次。
+50. **Flutter Web 的玻璃层会在文档上 `preventDefault` 滚轮事件**：平台视图里的 DOM 想用
+    滚轮必须自己 `addEventListener('wheel', …, {passive:false})` 并 `preventDefault`，
+    否则滚动/翻页都收不到；另外 `package:web` 只为 `onclick` 一类生成了事件流，
+    pointer/wheel/scroll 要用 `addEventListener`。
 
 35. **线上库存在混用排序规则（collation），手写 SQL 要防 1267**：本地库所有列都是
     `utf8mb4_unicode_ci`（GORM 按 DSN 建表），线上部分后建的表是 MySQL 8 默认的
@@ -723,7 +798,11 @@ for i in $(seq 1 11); do curl -s -o /dev/null -w "%{http_code} " -X POST <api>/a
 
 - **后端冒烟**：`cmd/redisprobe`（presence 键）、`curl /api/health`、`go test ./internal/handlers/`
 - **读书功能**：`scripts/guitest/books_e2e.mjs`（需先按阶段 18 起 talebook-go:8082 + Chord:8081
-  带 BOOKS_* 配置；验证入口/列表/DOM 正文/翻章/字号/目录/进度/无外部字体请求）
+  带 BOOKS_* 配置；验证入口/列表/排版参数/字体分片/翻页与滚动/工具栏/主题/目录/进度/重开回到原页/
+  无外部请求）。脚本会自己挑一本「某章 ≥2500 字且后面还有一章」的书来测，测试账号用
+  `BOOKS_TEST_USER`（默认 alice，本地 `BOOKS_OWNER` 是别人时覆盖）
+- **阅读页单测**：`cd client && flutter test test/reader_paginator_test.dart test/reader_view_test.dart`
+  （分栏/锚点/孤行/滚动/字号重排，不需要起服务）
 - **GUI 黑盒**：`scripts/guitest/walk.mjs` / `final-walk.mjs`（双账号实时消息、双视口、截图）；
   `v141_regression.mjs`（12 项回归：默认频道/搜索范围/齿轮与删除/禁言图标/编辑回车/跨作者选择/
   粘贴与拖放/取消选择文件，无头 Edge 全自动断言）

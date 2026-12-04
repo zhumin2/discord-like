@@ -67,6 +67,13 @@ flutter:
 
   assets:
     - assets/logo.png
+    # 阅读页正文字体（霞鹜文楷子集 ChordKai + 西文 Bitter，OFL）。桌面/移动端在
+    # 进阅读页时经 FontLoader 加载，见 lib/books/reader_text_view_io.dart。
+    # 注意不能写进下面的 fonts: ——Flutter Web 启动时会把 fonts: 里的字体全部下载，
+    # 而 Web 端正文走 DOM 层，用的是 web/fonts/reader 下的 woff2 分片。
+    - assets/fonts/ChordKai.ttf
+    - assets/fonts/Bitter.ttf
+    - assets/fonts/LICENSES-reader.txt
 
   # 内置中文字体（Noto Sans SC，OFL 许可），
   # 避免 CanvasKit 从 fonts.gstatic.com 拉取失败导致中文显示为方框
