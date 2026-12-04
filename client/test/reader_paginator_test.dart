@@ -11,7 +11,7 @@ void main() {
   ReaderPaginator build(List<String> paras,
           {double width = 600, double height = 500, double fontSize = 16}) =>
       ReaderPaginator(
-        paragraphs: paras,
+        items: [for (final p in paras) ReaderItem.text(p)],
         style: TextStyle(
           fontSize: fontSize,
           height: ReaderTypography.lineHeight,

@@ -80,7 +80,7 @@ class ReaderBlock {
 /// 首屏，所以先排够第一屏就显示，剩下的在帧间继续。
 class ReaderPaginator {
   ReaderPaginator({
-    required this.paragraphs,
+    required this.items,
     required this.style,
     required this.columnWidth,
     required this.columnHeight,
@@ -92,7 +92,7 @@ class ReaderPaginator {
   static const indent = '\u3000\u3000';
   static const int _indentLen = 2;
 
-  final List<String> paragraphs;
+  final List<ReaderItem> items;
   final TextStyle style;
   final double columnWidth;
   final double columnHeight;
@@ -111,7 +111,7 @@ class ReaderPaginator {
   double get pitch => style.fontSize! * ReaderTypography.lineHeight;
   double get gap => style.fontSize! * ReaderTypography.paragraphGapEm;
   int get _capacity => math.max(1, (columnHeight / pitch + 1e-6).floor());
-  bool get done => layouts.length >= paragraphs.length;
+  bool get done => layouts.length >= items.length;
 
   /// 在 [budget] 之内尽量多排几段。返回 false 表示已经排完。
   bool advance(Duration budget) {
@@ -125,8 +125,40 @@ class ReaderPaginator {
 
   static int _minLines(int total) => total >= 4 ? 2 : 1;
 
+  /// 图片块在栏里的高度（像素）：按宽高比铺满栏宽，最高不超过栏高的 85%。
+  double imageHeight(ReaderItem item) {
+    final aspect = item.aspect > 0 ? item.aspect : 4 / 3;
+    final byWidth = columnWidth / aspect;
+    return math.min(byWidth, columnHeight * 0.85);
+  }
+
+  /// 图片是一整块，不能跨栏切断：本栏放不下就换一栏。
+  void _placeImage(int i) {
+    final h = imageHeight(items[i]);
+    layouts.add(ReaderParaLayout('', 0, const []));
+    if (_closed) {
+      columns.add(<ReaderBlock>[]);
+      _used.add(0);
+      _closed = false;
+    }
+    final need = (_used.last == 0 ? 0 : gap) + h;
+    if (_used.last > 0 && _used.last + need > columnHeight + 0.5) {
+      _closed = true;
+      columns.add(<ReaderBlock>[]);
+      _used.add(0);
+      _closed = false;
+    }
+    columns.last.add(ReaderBlock(i, 0, 0, 0));
+    _used.last += (_used.last == 0 ? 0 : gap) + h;
+  }
+
   void _place(int i) {
-    final text = '$indent${paragraphs[i]}';
+    final item = items[i];
+    if (item.isImage) {
+      _placeImage(i);
+      return;
+    }
+    final text = '$indent${item.text}';
     final lay = _measure(text);
     layouts.add(lay);
     var startLine = 0;
@@ -241,7 +273,7 @@ class ReaderTextView extends StatefulWidget {
   const ReaderTextView({
     super.key,
     required this.controller,
-    required this.paragraphs,
+    required this.items,
     required this.spec,
     required this.paginated,
     this.initialAnchor,
@@ -249,7 +281,7 @@ class ReaderTextView extends StatefulWidget {
   });
 
   final ReaderTextController controller;
-  final List<String> paragraphs;
+  final List<ReaderItem> items;
   final ReaderTextSpec spec;
 
   /// true：分页翻页；false：上下滚动。
@@ -373,7 +405,7 @@ class _ReaderTextViewState extends State<ReaderTextView>
         old.columnHeight == columnHeight &&
         old.style.fontSize == widget.spec.fontSize &&
         old.fontEpoch == _fontEpoch &&
-        identical(old.paragraphs, widget.paragraphs)) {
+        identical(old.items, widget.items)) {
       return old;
     }
     // 重排前的页首位置
@@ -382,7 +414,7 @@ class _ReaderTextViewState extends State<ReaderTextView>
     _stale = old != null && old.columnHeight == columnHeight ? old : null;
     _cols = cols;
     final p = ReaderPaginator(
-      paragraphs: widget.paragraphs,
+      items: widget.items,
       style: readerBodyStyle(widget.spec),
       columnWidth: cols.width,
       columnHeight: columnHeight,
@@ -534,7 +566,9 @@ class _ReaderTextViewState extends State<ReaderTextView>
     for (var j = 0; j < blocks.length; j++) {
       final b = blocks[j];
       if (j > 0) items.add(SizedBox(height: p.gap));
-      items.add(_blockText(b, p.layouts[b.para], style));
+      items.add(b.lines == 0
+          ? _blockImage(b)
+          : _blockText(b, p.layouts[b.para], style));
     }
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -545,6 +579,26 @@ class _ReaderTextViewState extends State<ReaderTextView>
 
   /// 整段直接输出；被截断的前半段用 maxLines 截（保持两端对齐），
   /// 后半段从行首的字符重新输出（不带回首行缩进）。
+  Widget _blockImage(ReaderBlock b) {
+    final item = widget.items[b.para];
+    final p = _pag;
+    final width = _cols.width;
+    final height = p == null ? width * 0.75 : p.imageHeight(item);
+    return SizedBox(
+      height: height,
+      child: Center(
+        child: Image.memory(
+          item.image!,
+          width: width,
+          height: height,
+          fit: BoxFit.contain,
+          gaplessPlayback: true,
+          errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+        ),
+      ),
+    );
+  }
+
   Widget _blockText(ReaderBlock b, ReaderParaLayout lay, TextStyle style) {
     final String text;
     final int? maxLines;
@@ -579,18 +633,22 @@ class _ReaderTextViewState extends State<ReaderTextView>
           controller: _scroll,
           // 每一项的高度用测好的值，跳转到某一段时不用先把前面的段落都排版
           itemExtentBuilder: (i, _) => i < p.layouts.length
-              ? p.layouts[i].lineCount * p.pitch + (i + 1 < p.paragraphs.length ? p.gap : 0)
+              ? (widget.items[i].isImage
+                  ? p.imageHeight(widget.items[i]) + p.gap
+                  : p.layouts[i].lineCount * p.pitch + (i + 1 < widget.items.length ? p.gap : 0))
               : 48.0,
-          itemCount: p.paragraphs.length,
+          itemCount: widget.items.length,
           itemBuilder: (context, i) {
             if (i >= p.layouts.length) {
               return const Center(child: SizedBox.shrink());
             }
+            final item = widget.items[i];
+            if (item.isImage) return _blockImageScroll(item, p);
             return Center(
               child: ConstrainedBox(
                 constraints: BoxConstraints(maxWidth: _cols.width),
                 child: Text(
-                  '${ReaderPaginator.indent}${p.paragraphs[i]}',
+                  '${ReaderPaginator.indent}${item.text}',
                   style: style,
                   textAlign: TextAlign.justify,
                   textScaler: TextScaler.noScaling,
@@ -602,6 +660,16 @@ class _ReaderTextViewState extends State<ReaderTextView>
       ),
     );
   }
+
+  Widget _blockImageScroll(ReaderItem item, ReaderPaginator p) => Center(
+        child: Image.memory(
+          item.image!,
+          width: _cols.width,
+          fit: BoxFit.contain,
+          gaplessPlayback: true,
+          errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+        ),
+      );
 
   // ---- 输入 ----
 

@@ -150,7 +150,9 @@ async function rectOf(s) {
       if (!(a.includes(s) || own.includes(s))) return;
       const r = el.getBoundingClientRect();
       if (r.width < 4 || r.height < 4) return;
-      if (r.y + r.height <= 0 || r.x + r.width <= 0) return; // 屏幕外（如隐藏的工具栏）
+      // 屏幕外的不算（隐藏的工具栏在负坐标；书库网格里未滚到的卡片在下方）
+      if (r.y + r.height <= 0 || r.x + r.width <= 0) return;
+      if (r.y >= window.innerHeight || r.x >= window.innerWidth) return;
       if (!best || r.width * r.height < best.w * best.h) best = { x: r.x, y: r.y, w: r.width, h: r.height };
     });
     return best;
@@ -164,6 +166,21 @@ async function ensureChrome() {
   await sleep(700);
   return await hasText('排版');
 }
+// 书库是网格，目标书可能在屏幕外：先滚到它出现再点
+async function clickLabelInGrid(s) {
+  for (let i = 0; i < 8; i++) {
+    const r = await rectOf(s);
+    if (r) {
+      await page.mouse.click(r.x + r.w / 2, r.y + r.h / 2);
+      return true;
+    }
+    await page.mouse.move(640, 400);
+    await page.mouse.wheel(0, 500);
+    await sleep(500);
+  }
+  return false;
+}
+
 async function clickLabel(s) {
   const r = await rectOf(s);
   if (!r) return false;
@@ -432,7 +449,41 @@ info = await readerInfo();
 check(textToc.startsWith(info.text.slice(0, 20)), '重开后仍在刚才那一章');
 check(label?.page === (tocIsLong ? 2 : 1), `重开后回到上次读到的页（${label?.raw}）`);
 
-// 9) 书库流程不依赖外网资源（主界面原有请求与阅读无关）
+// 9) 章节插图：找到一本正文里有图片的书，打开含图的那一章，断言图片真的渲染出来
+step = 'images';
+let imgBook = null;
+let imgChapter = -1;
+for (const b of books.items) {
+  if (!b.readable || b.chapter_count < 1) continue;
+  for (let i = 0; i < Math.min(b.chapter_count, 6); i++) {
+    const c = await api(`/books/${b.stable_id}/content?chapter=${i}`, token);
+    if ((c.blocks || []).some((x) => x.type === 'image')) {
+      imgBook = b;
+      imgChapter = i;
+      break;
+    }
+  }
+  if (imgBook) break;
+}
+check(!!imgBook, imgBook ? `找到带插图的章节（第 ${imgChapter + 1} 章）` : '书库里没有带插图的书，跳过');
+if (imgBook) {
+  await apiPost(`/books/${imgBook.stable_id}/progress`, token,
+    { chapter: imgChapter, offset: 0, percent: 0.05, status: 'reading' });
+  await page.keyboard.press('Escape');
+  await sleep(1500);
+  check(await clickLabelInGrid(imgBook.title), '打开带插图的测试书');
+  await page.waitForSelector('#chord-reader-columns img', { timeout: 20000 }).catch(() => {});
+  await sleep(1500);
+  const imgs = await page.evaluate(() => [...document.querySelectorAll('#chord-reader-columns img')]
+    .map((im) => ({ w: im.naturalWidth, h: im.naturalHeight, cw: im.clientWidth, ch: im.clientHeight, src: im.src.slice(0, 24) })));
+  check(imgs.length > 0, `阅读页渲染出 ${imgs.length} 张插图`);
+  check(imgs.every((i) => i.w > 0 && i.h > 0), `插图已解码（${imgs.map((i) => i.w + 'x' + i.h).join(', ')}）`);
+  check(imgs.every((i) => i.cw > 40 && i.ch > 40), `插图有实际显示尺寸（${imgs.map((i) => i.cw + 'x' + i.ch).join(', ')}）`);
+  check(imgs.every((i) => i.src.startsWith('data:image/')), '插图经后端取字节后内联渲染（不暴露书库地址）');
+  await page.screenshot({ path: SHOTS + 'books-8-image.png' });
+}
+
+// 10) 书库流程不依赖外网资源（主界面原有请求与阅读无关）
 const afterBooks = external.filter((e) => e.step !== 'main');
 check(afterBooks.length === 0, `书库流程无外部请求（${afterBooks.length} 个）`);
 for (const e of afterBooks) console.log('   [external]', e.step, e.url.split('/').pop().slice(0, 60));

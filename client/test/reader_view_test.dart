@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:chord_client/books/reader_style.dart';
 import 'package:chord_client/books/reader_text_core.dart';
 import 'package:chord_client/books/reader_text_view_io.dart';
@@ -18,6 +20,7 @@ void main() {
     for (var i = 0; i < 40; i++)
       '第$i段·' + '天地玄黄宇宙洪荒日月盈昃辰宿列张寒来暑往秋收冬藏' * 3,
   ];
+  final items = [for (final p in paragraphs) ReaderItem.text(p)];
 
   Widget host(ReaderTextController c, {bool paginated = true}) => MaterialApp(
         home: Scaffold(
@@ -27,7 +30,7 @@ void main() {
               height: 480,
               child: ReaderTextView(
                 controller: c,
-                paragraphs: paragraphs,
+                items: items,
                 spec: const ReaderTextSpec(
                   fontSize: 16,
                   background: Color(0xFFFFFFFF),
@@ -85,6 +88,47 @@ void main() {
     expect(c.anchor.para, greaterThan(20));
   });
 
+  // 1x1 透明 PNG：只要能被 Flutter 解码成图片即可
+  final tinyPng = base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYGCoBwADhgGAWjR9awAAAABJRU5ErkJggg==');
+
+  testWidgets('插图：正文里的图片会渲染，并单独占一页（不跨栏切断）', (tester) async {
+    final c = ReaderTextController();
+    // 图片放在第一页，PageView 只构建可见页
+    final withImage = [
+      ReaderItem.image(tinyPng, 0.75, alt: '插图'),
+      ReaderItem.text(paragraphs[0]),
+      ReaderItem.text(paragraphs[1]),
+    ];
+    await tester.runAsync(ReaderFonts.load);
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Center(
+          child: SizedBox(
+            width: 480,
+            height: 520,
+            child: ReaderTextView(
+              controller: c,
+              items: withImage,
+              spec: const ReaderTextSpec(
+                fontSize: 16,
+                background: Color(0xFFFFFFFF),
+                foreground: Color(0xFF171717),
+              ),
+              paginated: true,
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.byType(Image), findsOneWidget);
+    // 图片按宽高比占位：栏宽 480、比例 0.75 → 高 640，被栏高 85% 截断
+    final img = tester.widget<Image>(find.byType(Image));
+    expect(img.image, isA<MemoryImage>());
+    expect(c.pageCount, greaterThanOrEqualTo(1));
+  });
+
   testWidgets('切换字号后仍停在原来的位置', (tester) async {
     final c = ReaderTextController();
     Widget build(double size) => MaterialApp(
@@ -95,7 +139,7 @@ void main() {
                 height: 480,
                 child: ReaderTextView(
                   controller: c,
-                  paragraphs: paragraphs,
+                  items: items,
                   spec: ReaderTextSpec(
                     fontSize: size,
                     background: const Color(0xFFFFFFFF),

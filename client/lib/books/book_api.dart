@@ -20,6 +20,7 @@ class BookApi {
   final String token;
   final http.Client _http = http.Client();
   final Map<String, Future<Uint8List?>> _coverFutures = {};
+  final Map<String, Future<Uint8List?>> _assetFutures = {};
 
   BookApi({required this.base, required this.token});
 
@@ -111,6 +112,28 @@ class BookApi {
               }))
           .timeout(const Duration(seconds: 15));
     } catch (_) {}
+  }
+
+  /// 章节插图字节（EPUB 内的图片；内存缓存，同一章来回翻不会重复下载）。
+  /// 只留最近 24 张：一本书几十章的插图全缓存会占上百 MB。
+  static const _assetCacheLimit = 24;
+
+  Future<Uint8List?> asset(String sid, String path) {
+    final key = '$sid\u0000$path';
+    if (!_assetFutures.containsKey(key) && _assetFutures.length >= _assetCacheLimit) {
+      _assetFutures.remove(_assetFutures.keys.first);
+    }
+    return _assetFutures.putIfAbsent(key, () async {
+      try {
+        final resp = await _http
+            .get(_uri('/books/$sid/asset', {'path': path}), headers: _headers)
+            .timeout(const Duration(seconds: 30));
+        if (resp.statusCode != 200 || resp.bodyBytes.isEmpty) return null;
+        return resp.bodyBytes;
+      } catch (_) {
+        return null;
+      }
+    });
   }
 
   /// 封面字节（内存缓存；返回 null 表示没有封面/拉取失败）。

@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 
@@ -6,6 +8,25 @@ List<String> readerParagraphs(String text) => [
       for (final line in text.split('\n'))
         if (line.trim().isNotEmpty) line.trim(),
     ];
+
+/// 正文里的一项：一段文字，或一张插图（插图自带宽高比，分页时按比例占位）。
+class ReaderItem {
+  const ReaderItem.text(this.text)
+      : image = null,
+        aspect = 0,
+        alt = '';
+
+  const ReaderItem.image(this.image, this.aspect, {this.alt = ''}) : text = '';
+
+  final String text;
+  final Uint8List? image;
+
+  /// 宽 / 高。拿不到尺寸时按 4:3 处理。
+  final double aspect;
+  final String alt;
+
+  bool get isImage => image != null;
+}
 
 /// 章节内的阅读位置：第 [para] 段的第 [offset] 个字符（不含首行缩进）。
 /// 字号/版式/窗口大小变化后用它找回原来的位置。

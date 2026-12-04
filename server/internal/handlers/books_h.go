@@ -125,6 +125,25 @@ func validBookID(s string) bool {
 	return true
 }
 
+// bookImageExts 是章节插图允许的扩展名。取图接口只放行图片，
+// 不让 EPUB 里的任意文件（xhtml/字体/脚本）经反代被读出来。
+var bookImageExts = map[string]bool{
+	".jpg": true, ".jpeg": true, ".png": true, ".gif": true, ".webp": true, ".bmp": true,
+}
+
+// validBookAssetPath 校验 EPUB 内的图片路径：拒绝绝对路径、上跳、反斜杠与非图片扩展名。
+func validBookAssetPath(p string) bool {
+	if p == "" || len(p) > 512 || strings.HasPrefix(p, "/") ||
+		strings.HasPrefix(p, ".") || strings.Contains(p, "..") || strings.ContainsRune(p, '\\') {
+		return false
+	}
+	dot := strings.LastIndexByte(p, '.')
+	if dot < 0 {
+		return false
+	}
+	return bookImageExts[strings.ToLower(p[dot:])]
+}
+
 func acceptsGzip(v string) bool {
 	for _, part := range strings.Split(v, ",") {
 		if strings.Contains(strings.ToLower(part), "gzip") {
@@ -266,6 +285,21 @@ func (s *Server) BooksProgress(c *gin.Context) {
 		return
 	}
 	s.bookUpstream(c, "/v1/books/"+url.PathEscape(sid)+"/progress")
+}
+
+// BooksAsset 取章节插图（EPUB 内的图片文件）。路径只放行图片扩展名，
+// 真正的文件查找在 talebook-go 里做，只按 ZIP 内精确路径匹配。
+func (s *Server) BooksAsset(c *gin.Context) {
+	sid := c.Param("sid")
+	if !validBookID(sid) {
+		fail(c, 400, "书籍 ID 无效")
+		return
+	}
+	if !validBookAssetPath(c.Query("path")) {
+		fail(c, 400, "图片路径不合法")
+		return
+	}
+	s.bookUpstream(c, "/v1/books/"+url.PathEscape(sid)+"/asset")
 }
 
 func (s *Server) BooksShelf(c *gin.Context) {

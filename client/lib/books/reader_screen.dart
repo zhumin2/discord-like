@@ -8,6 +8,7 @@ import '../storage.dart';
 import '../theme.dart';
 import 'book_api.dart';
 import 'book_models.dart';
+import 'reader_image_meta.dart';
 import 'reader_style.dart';
 import 'reader_text_view.dart';
 
@@ -32,7 +33,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
   List<BookChapter> _toc = const [];
   BookContent? _content;
-  List<String> _paragraphs = const [];
+  List<ReaderItem> _items = const [];
   int _index = 0;
   int _total = 0;
   bool _loading = true;
@@ -133,16 +134,17 @@ class _ReaderScreenState extends State<ReaderScreen> {
   Future<void> _load(int index, {ReaderAnchor? anchor}) async {
     setState(() {
       _content = null;
-      _paragraphs = const [];
+      _items = const [];
       _loading = true;
       _error = null;
     });
     try {
       final c = await widget.api.content(_sid, index);
+      final items = await _buildItems(c);
       if (!mounted) return;
       setState(() {
         _content = c;
-        _paragraphs = readerParagraphs(c.text);
+        _items = items;
         _index = c.index;
         if (c.total > 0) _total = c.total;
         _loading = false;
@@ -164,6 +166,29 @@ class _ReaderScreenState extends State<ReaderScreen> {
         _loading = false;
       });
     }
+  }
+
+  /// 章节正文 → 阅读条目。有 blocks 就按 blocks 渲染（文字段 + 插图），
+  /// 老版本服务只给 text 时退回纯文字分段。图片先取字节与宽高比，再交给视图排版。
+  Future<List<ReaderItem>> _buildItems(BookContent c) async {
+    final blocks = c.blocks;
+    if (blocks.isEmpty) {
+      return [for (final para in readerParagraphs(c.text)) ReaderItem.text(para)];
+    }
+    final items = <ReaderItem>[];
+    for (final b in blocks) {
+      if (!b.isImage) {
+        for (final para in readerParagraphs(b.text)) {
+          items.add(ReaderItem.text(para));
+        }
+        continue;
+      }
+      final bytes = await widget.api.asset(_sid, b.src);
+      if (bytes == null) continue; // 取不到就跳过这张图，正文照常显示
+      final aspect = await readerImageAspect(bytes);
+      items.add(ReaderItem.image(bytes, aspect > 0 ? aspect : 4 / 3, alt: b.alt));
+    }
+    return items;
   }
 
   // ---- 翻页 ----
@@ -486,7 +511,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
   Widget _buildBody(Color bg, Color fg) {
     final content = _content;
     if (content != null) {
-      if (_paragraphs.isEmpty) {
+      if (_items.isEmpty) {
         return const Center(
           child: Text('这一章没有内容', style: TextStyle(color: ChordColors.textMuted)),
         );
@@ -494,7 +519,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
       return ReaderTextView(
         key: ValueKey('ch$_epoch'),
         controller: _controller,
-        paragraphs: _paragraphs,
+        items: _items,
         spec: ReaderTextSpec(fontSize: _prefs.fontSize, background: bg, foreground: fg),
         paginated: _paged,
         initialAnchor: _initialAnchor,

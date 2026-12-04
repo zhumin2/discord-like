@@ -48,6 +48,26 @@ class BookChapter {
       );
 }
 
+/// 章节里的一小块内容：文字段或插图。talebook-go 的 content 接口现在会返回 blocks，
+/// 老版本只返回 text，客户端按 blocks 优先、text 兜底。
+class BookBlock {
+  final String type;
+  final String text;
+  final String src;
+  final String alt;
+
+  const BookBlock({required this.type, this.text = '', this.src = '', this.alt = ''});
+
+  bool get isImage => type == 'image';
+
+  factory BookBlock.fromJson(Map<String, dynamic> j) => BookBlock(
+        type: j['type'] as String? ?? 'text',
+        text: j['text'] as String? ?? '',
+        src: j['src'] as String? ?? '',
+        alt: j['alt'] as String? ?? '',
+      );
+}
+
 class BookContent {
   final int index;
   final String title;
@@ -55,6 +75,7 @@ class BookContent {
   final int prev;
   final int next;
   final int total;
+  final List<BookBlock> blocks;
 
   const BookContent({
     required this.index,
@@ -63,6 +84,7 @@ class BookContent {
     required this.prev,
     required this.next,
     required this.total,
+    this.blocks = const [],
   });
 
   factory BookContent.fromJson(Map<String, dynamic> j) => BookContent(
@@ -72,6 +94,10 @@ class BookContent {
         prev: j['prev'] as int? ?? -1,
         next: j['next'] as int? ?? -1,
         total: j['total'] as int? ?? 0,
+        blocks: (j['blocks'] as List? ?? const [])
+            .whereType<Map>()
+            .map((e) => BookBlock.fromJson(Map<String, dynamic>.from(e)))
+            .toList(),
       );
 }
 

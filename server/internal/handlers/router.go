@@ -97,6 +97,7 @@ func (s *Server) RegisterRoutes(r *gin.Engine) {
 				books.GET("/:sid/cover", s.BooksCover)
 				books.GET("/:sid/chapters", s.BooksChapters)
 				books.GET("/:sid/content", s.BooksContent)
+				books.GET("/:sid/asset", s.BooksAsset)
 				books.GET("/:sid/progress", s.BooksProgress)
 				books.POST("/:sid/progress", s.BooksProgress)
 				books.POST("/:sid/shelf", s.BooksShelf)

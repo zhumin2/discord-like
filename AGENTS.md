@@ -29,7 +29,7 @@
 **消息搜索/跳转定位（v1.4）**、**频道发言权限/改名/删除（v1.3.5+）**、**禁言提示**、
 **粘贴/拖放文件（v1.4.1）**、**跨消息选择复制（v1.3.5+）**、**头像上传/压缩/缓存**、
 **电子书阅读（v1.4.2，集成 talebook-go，仅服主；排版/字体仿 moke：左右翻页、霞鹜文楷 + Bitter、
-11 套主题、字号/明暗/底色可调）**。
+11 套主题、字号/明暗/底色可调、章节插图）**。
 
 **演示账号**：alice / bob / carol，密码均 `123456`；演示服务器邀请码 `demo2024`。
 
@@ -388,13 +388,23 @@ moke 自己不做正文渲染——它内嵌的是 **Readest**（`hehetoshang/re
   `ReaderAnchor(段, 段内偏移)` 保住位置。
 - 页内位置只存本机（`reader_anchor_<bookId>`，300ms 节流 + 退出时立即落盘），
   章进度仍写服务器。
+- **章节插图**（2026-12-04 补）：talebook-go 原来把 HTML 转纯文本、`<img>` 直接丢掉。
+  现在章节额外返回 `blocks`（`text` / `image`，image 带 EPUB 内 `src` 与 `alt`），
+  并新增 `GET /v1/books/{sid}/asset?path=` 从 ZIP 里按精确路径取图；Chord 后端
+  `/api/books/:sid/asset` 反代（只放行图片扩展名、拒绝 `..` 与绝对路径，私有缓存 1 小时）。
+  客户端 `_buildItems` 先把本章图片字节与宽高比取好再排版：Web 端 `<img>` 用 data URL
+  （带不了 Authorization 头）、`max-height` 为栏高的 85%、`break-inside:avoid`；
+  桌面端图片是一整块，本栏放不下就换栏，高度 = min(栏宽/宽高比, 栏高×85%)。
+  书库 29 本里只有 1 本带图（15 张），`books_e2e` 会自己找到它并断言图片解码尺寸。
 
 验证：`scripts/guitest/books_e2e.mjs` **ALL PASS**（连跑 6 次稳定）——排版参数
 （16px / 25.6px 行高 / 两端对齐 / 2em 缩进 / 1em 段距 / 白底 #fff 字 #171717）、字体分片
 按需加载（26 片）、点按与键盘翻页、工具栏、排版面板（字号 17px 后仍停原页）、纸黄主题、
-上下滚动 + 滚轮、换章、目录跳转、进度回写、重开书回到第 2 页、全程无外部请求。
-`client/test/reader_paginator_test.dart`（8 个）+ `reader_view_test.dart`（4 个）覆盖
-分栏/锚点/孤行/滚动/字号重排；`flutter analyze` 无 error；`go vet`/`go test` 通过；
+上下滚动 + 滚轮、换章、目录跳转、进度回写、重开书回到第 2 页、**插图 800×1140 渲染为
+425×605**、全程无外部请求。
+`client/test/reader_paginator_test.dart`（8 个）+ `reader_view_test.dart`（5 个）覆盖
+分栏/锚点/孤行/滚动/字号重排/插图；talebook-go 新增 `epub_blocks_test.go`（块顺序、
+相对路径解析、资产路径白名单）；`flutter analyze` 无 error；`go vet`/`go test` 通过；
 Windows 构建通过（`app.so` 已刷新；`chord_client.exe` 只是 runner 外壳，时间戳不变）。
 
 ### 阶段 17：v1.4.1 回归修复（2026-11-24，12 项用户反馈）

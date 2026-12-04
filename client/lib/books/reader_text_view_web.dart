@@ -10,6 +10,7 @@
 // 多出来的栏横向溢出，翻页就是整体平移一屏的宽度。
 // ignore_for_file: avoid_web_libraries_in_flutter
 import 'dart:async';
+import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:math' as math;
 import 'dart:ui_web' as ui_web;
@@ -24,7 +25,7 @@ class ReaderTextView extends StatefulWidget {
   const ReaderTextView({
     super.key,
     required this.controller,
-    required this.paragraphs,
+    required this.items,
     required this.spec,
     required this.paginated,
     this.initialAnchor,
@@ -32,7 +33,7 @@ class ReaderTextView extends StatefulWidget {
   });
 
   final ReaderTextController controller;
-  final List<String> paragraphs;
+  final List<ReaderItem> items;
   final ReaderTextSpec spec;
 
   /// true：分页翻页；false：上下滚动。
@@ -69,6 +70,7 @@ class _ReaderTextViewState extends State<ReaderTextView>
   int _pages = 1;
   int _job = 0;
   double? _lastWidth;
+
   int? _reportRaf;
   DateTime _lastWheel = DateTime.fromMillisecondsSinceEpoch(0);
   Timer? _recheck;
@@ -97,7 +99,7 @@ class _ReaderTextViewState extends State<ReaderTextView>
     _fontListener = ((web.Event _) => _afterLayout(keep: true)).toJS;
     web.document.fonts.addEventListener('loadingdone', _fontListener);
     _ensureDom();
-    _fill(widget.paragraphs);
+    _fill(widget.items);
     _afterLayout(keep: widget.initialAnchor != null, anchor: widget.initialAnchor);
   }
 
@@ -108,9 +110,9 @@ class _ReaderTextViewState extends State<ReaderTextView>
       detachReaderTextDriver(old.controller, this);
       attachReaderTextDriver(widget.controller, this);
     }
-    final newContent = !identical(old.paragraphs, widget.paragraphs);
+    final newContent = !identical(old.items, widget.items);
     final jump = widget.initialAnchor != old.initialAnchor;
-    if (newContent) _fill(widget.paragraphs);
+    if (newContent) _fill(widget.items);
     if (newContent || jump) {
       // 换章 / 明确要求跳转：以传入的位置为准
       _afterLayout(keep: true, anchor: widget.initialAnchor);
@@ -187,21 +189,54 @@ class _ReaderTextViewState extends State<ReaderTextView>
     }
   }
 
-  void _fill(List<String> paragraphs) {
+  /// 按文件头判断图片 MIME（后端只放行图片，这里只需区分常见几种）。
+  static String _imageMime(List<int> b) {
+    bool starts(List<int> sig, [int off = 0]) {
+      if (b.length < off + sig.length) return false;
+      for (var i = 0; i < sig.length; i++) {
+        if (b[off + i] != sig[i]) return false;
+      }
+      return true;
+    }
+
+    if (starts(const [0xFF, 0xD8, 0xFF])) return 'image/jpeg';
+    if (starts(const [0x89, 0x50, 0x4E, 0x47])) return 'image/png';
+    if (starts(const [0x47, 0x49, 0x46, 0x38])) return 'image/gif';
+    if (starts(const [0x52, 0x49, 0x46, 0x46]) && starts(const [0x57, 0x45, 0x42, 0x50], 8)) {
+      return 'image/webp';
+    }
+    if (starts(const [0x42, 0x4D])) return 'image/bmp';
+    return 'image/jpeg';
+  }
+
+  void _fill(List<ReaderItem> items) {
     final frag = web.document.createDocumentFragment();
-    for (var i = 0; i < paragraphs.length; i++) {
+    for (var i = 0; i < items.length; i++) {
+      final item = items[i];
+      if (item.isImage) {
+        final img = web.document.createElement('img') as web.HTMLImageElement;
+        img.alt = item.alt;
+        img.setAttribute('data-p', '$i');
+        img.setAttribute('loading', 'eager');
+        img.style.cssText = 'display:block;margin:0 auto 1em;max-width:100%;'
+            'max-height:var(--reader-img-max-h,70%);width:auto;height:auto;'
+            'object-fit:contain;break-inside:avoid;page-break-inside:avoid;';
+        // 用 data URL：<img> 带不了 Authorization 头，图片字节已经用 token 取好了。
+        // （比 blob URL 简单，换章时随 DOM 一起释放，不用 revoke）
+        img.src = 'data:${_imageMime(item.image!)};base64,'
+            '${base64Encode(item.image!)}';
+        frag.append(img);
+        continue;
+      }
       final p = web.document.createElement('p') as web.HTMLParagraphElement;
       // textContent 是纯文本赋值，书籍内容不会被当成 HTML 执行
-      p.textContent = paragraphs[i];
+      p.textContent = item.text;
       p.setAttribute('data-p', '$i');
       frag.append(p);
     }
     _innerEl.replaceChildren(frag);
   }
 
-  /// package:web 只给 onclick 这类属性生成了事件流，pointer/scroll/wheel 事件直接用
-  /// addEventListener。wheel 必须 passive:false：Flutter 的玻璃层会在文档上
-  /// preventDefault 滚轮事件，不自己拦下来正文就滚不动。
   void _on(web.Element el, String type, void Function(web.Event e) handler,
       {bool passive = true}) {
     final cb = ((web.Event e) => handler(e)).toJS;
@@ -317,6 +352,7 @@ class _ReaderTextViewState extends State<ReaderTextView>
       // 关键：容器必须有确定高度，column-fill:auto 才会把一栏排满后往右边长出
       // 下一栏（横向溢出）。高度留 auto 的话所有文字挤在一根超长栏里，不出页。
       final height = _stage!.clientHeight;
+      inner.style.setProperty('--reader-img-max-h', '${(height * 0.85).round()}px');
       inner.style
         ..setProperty('column-count', '${cols.count}')
         ..setProperty('column-width', 'auto')

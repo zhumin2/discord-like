@@ -86,3 +86,22 @@ func TestAcceptsGzipAndCompressible(t *testing.T) {
 		t.Fatal("图片不应压缩")
 	}
 }
+
+func TestValidBookAssetPath(t *testing.T) {
+	ok := []string{"OEBPS/Images/a.png", "EPUB/images/cover.jpg", "a/b/c.webp", "图 1.jpeg"}
+	bad := []string{
+		"", "/abs/a.png", "../a.png", "OEBPS/../../etc/a.png", `OEBPS\a.png`,
+		".hidden.png", "OEBPS/a.txt", "OEBPS/a.html", "OEBPS/noext",
+		strings.Repeat("a/", 300) + "b.png",
+	}
+	for _, p := range ok {
+		if !validBookAssetPath(p) {
+			t.Fatalf("validBookAssetPath(%q) = false, want true", p)
+		}
+	}
+	for _, p := range bad {
+		if validBookAssetPath(p) {
+			t.Fatalf("validBookAssetPath(%q) = true, want false", p)
+		}
+	}
+}
