@@ -41,10 +41,13 @@ TextStyle readerBodyStyle(ReaderTextSpec spec) => TextStyle(
       fontFamily: 'Bitter',
       fontFamilyFallback: const ['ChordKai', 'NotoSansSC'],
       fontSize: spec.fontSize,
-      height: ReaderTypography.lineHeight,
+      height: spec.lineHeight,
       leadingDistribution: TextLeadingDistribution.even,
       color: spec.foreground,
     );
+
+TextAlign readerTextAlign(ReaderTextSpec spec) =>
+    spec.align == ReaderAlign.start ? TextAlign.start : TextAlign.justify;
 
 /// 一个段落排好版之后的结果。
 @visibleForTesting
@@ -85,6 +88,7 @@ class ReaderPaginator {
     required this.columnWidth,
     required this.columnHeight,
     required this.textDirection,
+    this.align = TextAlign.justify,
     this.fontEpoch = 0,
   });
 
@@ -97,6 +101,7 @@ class ReaderPaginator {
   final double columnWidth;
   final double columnHeight;
   final TextDirection textDirection;
+  final TextAlign align;
 
   /// 字体代次：运行时字体加载完成后 +1，让分页按真实字体重排一次。
   final int fontEpoch;
@@ -108,7 +113,8 @@ class ReaderPaginator {
   final List<double> _used = [];
   bool _closed = true;
 
-  double get pitch => style.fontSize! * ReaderTypography.lineHeight;
+  /// 行高（像素）：字号 × 行距，分页按它切行。
+  double get pitch => style.fontSize! * (style.height ?? ReaderTypography.lineHeight);
   double get gap => style.fontSize! * ReaderTypography.paragraphGapEm;
   int get _capacity => math.max(1, (columnHeight / pitch + 1e-6).floor());
   bool get done => layouts.length >= items.length;
@@ -206,7 +212,7 @@ class ReaderPaginator {
     final painter = TextPainter(
       text: TextSpan(text: text, style: style),
       textDirection: textDirection,
-      textAlign: TextAlign.justify,
+      textAlign: align,
       textScaler: TextScaler.noScaling,
     )..layout(minWidth: columnWidth, maxWidth: columnWidth);
     final count = painter.computeLineMetrics().length;
@@ -365,7 +371,7 @@ class _ReaderTextViewState extends State<ReaderTextView>
       child: LayoutBuilder(
         builder: (context, constraints) {
           // 页眉/页脚留白由阅读页在视图外面布置，这里只扣掉左右页边距
-          final areaW = math.max(1.0, constraints.maxWidth - 2 * ReaderTypography.sideMargin);
+          final areaW = math.max(1.0, constraints.maxWidth - 2 * widget.spec.sideMargin);
           final areaH = math.max(1.0, constraints.maxHeight);
           final p = _ensure(areaW, areaH, context);
           final Widget body;
@@ -386,7 +392,7 @@ class _ReaderTextViewState extends State<ReaderTextView>
             },
             onPointerUp: (e) => _onTapUp(e.localPosition, constraints.maxWidth),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: ReaderTypography.sideMargin),
+              padding: EdgeInsets.symmetric(horizontal: widget.spec.sideMargin),
               child: body,
             ),
           );
@@ -397,13 +403,15 @@ class _ReaderTextViewState extends State<ReaderTextView>
 
   /// 保证分页器与当前的段落/字号/栏宽/栏高一致；不一致就重排，并保住当前位置。
   ReaderPaginator _ensure(double areaW, double areaH, BuildContext context) {
-    final cols = ReaderColumns.of(areaW);
+    final cols = ReaderColumns.of(areaW, mode: widget.spec.columnMode);
     final columnHeight = widget.paginated ? areaH : 1e9;
     final old = _pag;
     if (old != null &&
         old.columnWidth == cols.width &&
         old.columnHeight == columnHeight &&
         old.style.fontSize == widget.spec.fontSize &&
+        old.style.height == widget.spec.lineHeight &&
+        old.align == readerTextAlign(widget.spec) &&
         old.fontEpoch == _fontEpoch &&
         identical(old.items, widget.items)) {
       return old;
@@ -419,6 +427,7 @@ class _ReaderTextViewState extends State<ReaderTextView>
       columnWidth: cols.width,
       columnHeight: columnHeight,
       textDirection: Directionality.of(context),
+      align: readerTextAlign(widget.spec),
       fontEpoch: _fontEpoch,
     );
     _pag = p;
@@ -612,7 +621,7 @@ class _ReaderTextViewState extends State<ReaderTextView>
     return Text(
       text,
       style: style,
-      textAlign: TextAlign.justify,
+      textAlign: readerTextAlign(widget.spec),
       maxLines: maxLines,
       overflow: TextOverflow.clip,
       textScaler: TextScaler.noScaling,
@@ -650,7 +659,7 @@ class _ReaderTextViewState extends State<ReaderTextView>
                 child: Text(
                   '${ReaderPaginator.indent}${item.text}',
                   style: style,
-                  textAlign: TextAlign.justify,
+                  textAlign: readerTextAlign(widget.spec),
                   textScaler: TextScaler.noScaling,
                 ),
               ),
@@ -716,6 +725,10 @@ class _ReaderTextViewState extends State<ReaderTextView>
   void _goTo(int page) {
     _page = page;
     _report();
+    if (widget.spec.pageTurn == ReaderPageTurn.none) {
+      _pages.jumpToPage(page);
+      return;
+    }
     _pages.animateToPage(page,
         duration: const Duration(milliseconds: 260), curve: Curves.easeOutCubic);
   }

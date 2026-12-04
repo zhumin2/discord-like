@@ -36,6 +36,14 @@ class ReaderTypography {
   static const int maxColumnCount = 2;
   static const double columnGapFraction = 0.05;
 
+  /// 行距可调范围（Readest 的 lineHeight 默认 1.6）。
+  static const double minLineHeight = 1.3;
+  static const double maxLineHeight = 2.2;
+
+  /// 左右页边距三档（窄 / 标准 / 宽）。
+  static const double narrowSideMargin = 8;
+  static const double wideSideMargin = 32;
+
   static bool get _isMobile =>
       defaultTargetPlatform == TargetPlatform.android ||
       defaultTargetPlatform == TargetPlatform.iOS;
@@ -58,12 +66,21 @@ class ReaderColumns {
   /// 一屏的总宽度。
   double get pageWidth => count * width + (count - 1) * gap;
 
-  static ReaderColumns of(double areaWidth) {
+  static ReaderColumns of(double areaWidth,
+      {ReaderColumnMode mode = ReaderColumnMode.auto}) {
     final gap = (areaWidth * ReaderTypography.columnGapFraction).roundToDouble();
     var n = 1;
-    while (n < ReaderTypography.maxColumnCount &&
-        (n + 1) * ReaderTypography.maxColumnWidth + n * gap <= areaWidth) {
-      n++;
+    switch (mode) {
+      case ReaderColumnMode.single:
+        n = 1;
+      case ReaderColumnMode.double:
+        // 强制双页：宽度不够时也分两栏（窄屏会挤，但这是用户明确选的）
+        n = areaWidth >= 480 ? 2 : 1;
+      case ReaderColumnMode.auto:
+        while (n < ReaderTypography.maxColumnCount &&
+            (n + 1) * ReaderTypography.maxColumnWidth + n * gap <= areaWidth) {
+          n++;
+        }
     }
     final width = n == 1
         ? math.min(ReaderTypography.maxColumnWidth, areaWidth)
@@ -109,6 +126,15 @@ enum ReaderBrightness { auto, light, dark }
 /// 翻页方式：分页（moke 默认）或上下滚动。
 enum ReaderLayout { paged, scroll }
 
+/// 分栏：自动（宽屏两栏）/ 单页 / 双页。双页就是书摊开的样子，左一页右一页。
+enum ReaderColumnMode { auto, single, double }
+
+/// 正文对齐：两端对齐（Readest 默认）/ 左对齐。
+enum ReaderAlign { justify, start }
+
+/// 翻页动画：滑动 / 直接切换。
+enum ReaderPageTurn { slide, none }
+
 /// 阅读偏好，存在本地 KV（跟设备走，不同步到服务器）。
 class ReaderPrefs {
   const ReaderPrefs({
@@ -116,6 +142,11 @@ class ReaderPrefs {
     required this.theme,
     required this.brightness,
     required this.layout,
+    this.columnMode = ReaderColumnMode.auto,
+    this.align = ReaderAlign.justify,
+    this.pageTurn = ReaderPageTurn.slide,
+    this.lineHeight = ReaderTypography.lineHeight,
+    this.sideMargin = ReaderTypography.sideMargin,
   });
 
   static const _key = 'reader_prefs';
@@ -124,6 +155,15 @@ class ReaderPrefs {
   final ReaderTheme theme;
   final ReaderBrightness brightness;
   final ReaderLayout layout;
+
+  /// 分栏（单页 / 双页 / 自动）
+  final ReaderColumnMode columnMode;
+  final ReaderAlign align;
+  final ReaderPageTurn pageTurn;
+  final double lineHeight;
+
+  /// 左右页边距（像素）
+  final double sideMargin;
 
   static ReaderPrefs get defaults => ReaderPrefs(
         fontSize: ReaderTypography.defaultFontSizeForPlatform,
@@ -150,6 +190,16 @@ class ReaderPrefs {
           orElse: () => ReaderBrightness.auto,
         ),
         layout: j['layout'] == 'scroll' ? ReaderLayout.scroll : ReaderLayout.paged,
+        columnMode: ReaderColumnMode.values.firstWhere(
+          (m) => m.name == j['columnMode'],
+          orElse: () => ReaderColumnMode.auto,
+        ),
+        align: j['align'] == 'start' ? ReaderAlign.start : ReaderAlign.justify,
+        pageTurn: j['pageTurn'] == 'none' ? ReaderPageTurn.none : ReaderPageTurn.slide,
+        lineHeight: ((j['lineHeight'] as num?)?.toDouble() ?? ReaderTypography.lineHeight)
+            .clamp(ReaderTypography.minLineHeight, ReaderTypography.maxLineHeight),
+        sideMargin: ((j['sideMargin'] as num?)?.toDouble() ?? ReaderTypography.sideMargin)
+            .clamp(ReaderTypography.narrowSideMargin, ReaderTypography.wideSideMargin),
       );
     } catch (_) {
       return defaults;
@@ -161,6 +211,11 @@ class ReaderPrefs {
         'theme': theme.id,
         'brightness': brightness.name,
         'layout': layout == ReaderLayout.scroll ? 'scroll' : 'paged',
+        'columnMode': columnMode.name,
+        'align': align.name,
+        'pageTurn': pageTurn.name,
+        'lineHeight': lineHeight,
+        'sideMargin': sideMargin,
       }));
 
   ReaderPrefs copyWith({
@@ -168,12 +223,22 @@ class ReaderPrefs {
     ReaderTheme? theme,
     ReaderBrightness? brightness,
     ReaderLayout? layout,
+    ReaderColumnMode? columnMode,
+    ReaderAlign? align,
+    ReaderPageTurn? pageTurn,
+    double? lineHeight,
+    double? sideMargin,
   }) =>
       ReaderPrefs(
         fontSize: fontSize ?? this.fontSize,
         theme: theme ?? this.theme,
         brightness: brightness ?? this.brightness,
         layout: layout ?? this.layout,
+        columnMode: columnMode ?? this.columnMode,
+        align: align ?? this.align,
+        pageTurn: pageTurn ?? this.pageTurn,
+        lineHeight: lineHeight ?? this.lineHeight,
+        sideMargin: sideMargin ?? this.sideMargin,
       );
 
   bool isDark(BuildContext context) {

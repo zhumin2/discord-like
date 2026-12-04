@@ -360,6 +360,7 @@ moke 自己不做正文渲染——它内嵌的是 **Readest**（`hehetoshang/re
 | 段落 | 首行缩进 2em、段距 1em、**两端对齐**、orphans/widows 2（中文 1） | Web 用 CSS，桌面用全角空格缩进 + `TextAlign.justify` |
 | 版式 | 单栏上限 720px，宽屏自动两栏（5% 栏距）；页眉 44px 居中章名、页脚 44px 右对齐页码 `x / y` | `ReaderColumns` / `ReaderTypography.bandHeight` |
 | 翻页 | 默认**左右翻页**（分页），可切「上下滚动」；左右 1/3 点按、中间呼出工具栏，←/→/空格、滚轮、横划都能翻 | `reader_screen.dart` + 两个正文视图 |
+| 版式 | **单页 / 双页 / 自动**分栏、行距 1.3–2.2、页边距窄/标准/宽、两端对齐或左对齐、翻页动画滑动/无 | `ReaderPrefs.columnMode/lineHeight/sideMargin/align/pageTurn` |
 | 配色 | 11 套主题（白/灰/纸黄/护眼绿/樱粉/天蓝/Solarized/Gruvbox/Nord/高对比/晚霞），明暗跟随系统或手动固定 | `readerThemes`、`ReaderBrightness` |
 | 字体 | 西文 **Bitter**，中文 **霞鹜文楷屏幕阅读版**（Readest 的 `defaultCJKFont`） | `ChordKai.ttf` / `Bitter.ttf` / `web/fonts/reader/*` |
 | 工具 | 工具栏放书名+章名、目录、排版面板（字号滑杆/明暗/底色/翻页方式）；偏好存本机 KV | `_TypographySheet`、`ReaderPrefs` |
@@ -388,6 +389,9 @@ moke 自己不做正文渲染——它内嵌的是 **Readest**（`hehetoshang/re
   `ReaderAnchor(段, 段内偏移)` 保住位置。
 - 页内位置只存本机（`reader_anchor_<bookId>`，300ms 节流 + 退出时立即落盘），
   章进度仍写服务器。
+- **多种显示方式**（2026-12-04 补）：分栏（单页 / 双页 / 自动）、行距滑杆 1.3–2.2、
+  页边距三档、两端对齐/左对齐、翻页动画滑动/无。双页就是把两栏并排当两页翻，
+  窗口不够宽（<480px 或放不下两栏）时自动退回单页。选择存在本机（`reader_prefs`）。
 - **章节插图**（2026-12-04 补）：talebook-go 原来把 HTML 转纯文本、`<img>` 直接丢掉。
   现在章节额外返回 `blocks`（`text` / `image`，image 带 EPUB 内 `src` 与 `alt`），
   并新增 `GET /v1/books/{sid}/asset?path=` 从 ZIP 里按精确路径取图；Chord 后端
@@ -401,7 +405,8 @@ moke 自己不做正文渲染——它内嵌的是 **Readest**（`hehetoshang/re
 （16px / 25.6px 行高 / 两端对齐 / 2em 缩进 / 1em 段距 / 白底 #fff 字 #171717）、字体分片
 按需加载（26 片）、点按与键盘翻页、工具栏、排版面板（字号 17px 后仍停原页）、纸黄主题、
 上下滚动 + 滚轮、换章、目录跳转、进度回写、重开书回到第 2 页、**插图 800×1140 渲染为
-425×605**、全程无外部请求。
+425×605**、**双页一屏两栏（720→1248px）/ 页边距 32px / 左对齐 / 偏好持久化**、
+全程无外部请求。
 `client/test/reader_paginator_test.dart`（8 个）+ `reader_view_test.dart`（5 个）覆盖
 分栏/锚点/孤行/滚动/字号重排/插图；talebook-go 新增 `epub_blocks_test.go`（块顺序、
 相对路径解析、资产路径白名单）；`flutter analyze` 无 error；`go vet`/`go test` 通过；

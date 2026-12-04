@@ -3,6 +3,8 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 
+import 'reader_style.dart';
+
 /// 把章节正文拆成段落：talebook-go 的正文用换行分段，一行一段。
 List<String> readerParagraphs(String text) => [
       for (final line in text.split('\n'))
@@ -67,17 +69,31 @@ class ReaderAnchor {
 
 enum ReaderTapZone { left, center, right }
 
-/// 正文样式：阅读页按主题和字号算好传给平台视图。
+/// 正文样式：阅读页按偏好算好传给平台视图（字号、配色、分栏、行距、边距等）。
 class ReaderTextSpec {
   const ReaderTextSpec({
     required this.fontSize,
     required this.background,
     required this.foreground,
+    this.columnMode = ReaderColumnMode.auto,
+    this.align = ReaderAlign.justify,
+    this.pageTurn = ReaderPageTurn.slide,
+    this.lineHeight = ReaderTypography.lineHeight,
+    this.sideMargin = ReaderTypography.sideMargin,
   });
 
   final double fontSize;
   final Color background;
   final Color foreground;
+
+  /// 单页 / 双页 / 自动分栏
+  final ReaderColumnMode columnMode;
+  final ReaderAlign align;
+  final ReaderPageTurn pageTurn;
+  final double lineHeight;
+
+  /// 左右页边距（像素）
+  final double sideMargin;
 }
 
 /// 平台视图要实现的翻页动作。

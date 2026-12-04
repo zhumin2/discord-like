@@ -117,6 +117,10 @@ class _ReaderTextViewState extends State<ReaderTextView>
       // 换章 / 明确要求跳转：以传入的位置为准
       _afterLayout(keep: true, anchor: widget.initialAnchor);
     } else if (old.spec.fontSize != widget.spec.fontSize ||
+        old.spec.lineHeight != widget.spec.lineHeight ||
+        old.spec.align != widget.spec.align ||
+        old.spec.columnMode != widget.spec.columnMode ||
+        old.spec.sideMargin != widget.spec.sideMargin ||
         old.paginated != widget.paginated ||
         old.spec.foreground != widget.spec.foreground) {
       // 改字号/换主题/切换翻页方式：保持当前页。这里不能显式传 _currentAnchor()——
@@ -340,20 +344,21 @@ class _ReaderTextViewState extends State<ReaderTextView>
     _outer!.style
       ..setProperty('background', _hex(s.background))
       ..setProperty('color', _hex(s.foreground))
-      ..setProperty('padding', '0 ${ReaderTypography.sideMargin}px');
+      ..setProperty('padding', '0 ${s.sideMargin}px');
     final scroller = _scrollerEl;
     final inner = _innerEl;
     inner.style
       ..setProperty('font-size', '${s.fontSize}px')
-      ..setProperty('line-height', '${ReaderTypography.lineHeight}');
+      ..setProperty('line-height', '${s.lineHeight}');
     if (widget.paginated) {
-      final cols = ReaderColumns.of(_stage!.clientWidth.toDouble());
+      final cols = ReaderColumns.of(_stage!.clientWidth.toDouble(), mode: s.columnMode);
       _cols = cols;
       // 关键：容器必须有确定高度，column-fill:auto 才会把一栏排满后往右边长出
       // 下一栏（横向溢出）。高度留 auto 的话所有文字挤在一根超长栏里，不出页。
       final height = _stage!.clientHeight;
       inner.style.setProperty('--reader-img-max-h', '${(height * 0.85).round()}px');
       inner.style
+        ..setProperty('text-align', s.align == ReaderAlign.start ? 'start' : 'justify')
         ..setProperty('column-count', '${cols.count}')
         ..setProperty('column-width', 'auto')
         ..setProperty('column-fill', 'auto')
@@ -414,7 +419,9 @@ class _ReaderTextViewState extends State<ReaderTextView>
     _page = page.clamp(0, _pages - 1);
     final inner = _innerEl;
     inner.style.transition =
-        animate ? 'transform ${_turnMs}ms ease-out' : 'none';
+        (animate && widget.spec.pageTurn == ReaderPageTurn.slide)
+            ? 'transform ${_turnMs}ms ease-out'
+            : 'none';
     inner.style.transform = 'translateX(${-_page * _cols.pageWidth}px)';
     if (!animate) {
       // 强制提交一次，之后的过渡才不会把这次跳转也做成动画
@@ -616,7 +623,7 @@ class _ReaderTextViewState extends State<ReaderTextView>
 
   void _scrollBy(int direction) {
     final sc = _scrollerEl;
-    final pitch = widget.spec.fontSize * ReaderTypography.lineHeight;
+    final pitch = widget.spec.fontSize * widget.spec.lineHeight;
     final step = math.max(40.0, sc.clientHeight.toDouble() - 2.4 * pitch);
     sc.scrollTop = sc.scrollTop + direction * step;
   }

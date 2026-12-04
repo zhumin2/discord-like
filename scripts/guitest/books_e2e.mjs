@@ -483,7 +483,61 @@ if (imgBook) {
   await page.screenshot({ path: SHOTS + 'books-8-image.png' });
 }
 
-// 10) 书库流程不依赖外网资源（主界面原有请求与阅读无关）
+// 10) 版式选项：双页 / 单页 / 页边距 / 行距 / 对齐 / 无动画
+step = 'columns';
+const colsOf = () => page.evaluate(() => {
+  const inner = document.getElementById('chord-reader-columns');
+  const sc = document.getElementById('chord-reader-scroller');
+  const root = document.getElementById('chord-reader-text');
+  const cs = getComputedStyle(inner);
+  return {
+    columns: cs.columnCount,
+    lineHeight: cs.lineHeight,
+    align: cs.textAlign,
+    padding: getComputedStyle(root).paddingLeft,
+    scrollerWidth: Math.round(sc.getBoundingClientRect().width),
+    page: (document.querySelector('flt-semantics') ? null : null),
+  };
+});
+await ensureChrome();
+check(await clickLabel('排版'), '打开排版面板（版式选项）');
+await sleep(1000);
+const sheetLabels2 = await labels();
+const want2 = ['单页', '双页', '自动', '行距', '页边距', '窄', '标准', '宽', '两端对齐', '左对齐', '滑动', '无动画'];
+check(want2.every((w) => sheetLabels2.some((x) => x.includes(w))),
+    `排版面板包含分栏/行距/边距/对齐/动画（缺：${want2.filter((w) => !sheetLabels2.some((x) => x.includes(w))).join('、') || '无'}）`);
+let before = await colsOf();
+check(before.columns === '1', `默认单页（column-count=${before.columns}）`);
+check(await clickLabel('双页'), '切换到「双页」');
+await sleep(1200);
+let after = await colsOf();
+check(after.columns === '2', `双页：两栏并排（column-count=${after.columns}）`);
+check(after.scrollerWidth > before.scrollerWidth * 1.5,
+    `双页一屏有两栏宽（${before.scrollerWidth} → ${after.scrollerWidth}px）`);
+await page.screenshot({ path: SHOTS + 'books-9-double.png' });
+check(await clickLabel('单页'), '切回「单页」');
+await sleep(1000);
+after = await colsOf();
+check(after.columns === '1', '单页：一栏');
+check(await clickLabel('宽'), '页边距切「宽」');
+await sleep(1000);
+after = await colsOf();
+check(after.padding === '32px', `页边距生效（padding=${after.padding}）`);
+check(await clickLabel('左对齐'), '对齐切「左对齐」');
+await sleep(1000);
+after = await colsOf();
+check(after.align === 'start', `左对齐生效（text-align=${after.align}）`);
+check(await clickLabel('两端对齐'), '切回「两端对齐」');
+await sleep(800);
+check(await clickLabel('标准'), '页边距切回「标准」');
+await sleep(800);
+await page.keyboard.press('Escape');
+await sleep(800);
+const prefs = JSON.parse(await page.evaluate(() => localStorage.getItem('reader_prefs') || '{}'));
+check(prefs.columnMode === 'single' && prefs.align === 'justify' && prefs.sideMargin === 16,
+    `版式偏好已持久化（${JSON.stringify({ columnMode: prefs.columnMode, align: prefs.align, sideMargin: prefs.sideMargin })}）`);
+
+// 11) 书库流程不依赖外网资源（主界面原有请求与阅读无关）
 const afterBooks = external.filter((e) => e.step !== 'main');
 check(afterBooks.length === 0, `书库流程无外部请求（${afterBooks.length} 个）`);
 for (const e of afterBooks) console.log('   [external]', e.step, e.url.split('/').pop().slice(0, 60));

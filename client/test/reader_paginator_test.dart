@@ -110,6 +110,20 @@ void main() {
     expect(ReaderColumns.of(1520).width, lessThanOrEqualTo(ReaderTypography.maxColumnWidth));
   });
 
+  test('分栏模式：单页强制一栏、双页强制两栏、自动按宽度', () {
+    // 窄屏选双页：宽度不足时退回单栏（否则一栏不到 240px 没法读）
+    expect(ReaderColumns.of(400, mode: ReaderColumnMode.double).count, 1);
+    expect(ReaderColumns.of(1100, mode: ReaderColumnMode.double).count, 2);
+    expect(ReaderColumns.of(1100, mode: ReaderColumnMode.single).count, 1);
+    expect(ReaderColumns.of(1100, mode: ReaderColumnMode.auto).count, 1);
+    expect(ReaderColumns.of(1600, mode: ReaderColumnMode.auto).count, 2);
+    // 双页时每一栏都不超过单栏上限
+    for (final w in [1100.0, 1600.0, 2600.0]) {
+      expect(ReaderColumns.of(w, mode: ReaderColumnMode.double).width,
+          lessThanOrEqualTo(ReaderTypography.maxColumnWidth));
+    }
+  });
+
   test('阅读偏好默认值与持久化字段', () async {
     final d = ReaderPrefs.defaults;
     expect(d.layout, ReaderLayout.paged);

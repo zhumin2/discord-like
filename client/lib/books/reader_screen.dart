@@ -520,7 +520,16 @@ class _ReaderScreenState extends State<ReaderScreen> {
         key: ValueKey('ch$_epoch'),
         controller: _controller,
         items: _items,
-        spec: ReaderTextSpec(fontSize: _prefs.fontSize, background: bg, foreground: fg),
+        spec: ReaderTextSpec(
+          fontSize: _prefs.fontSize,
+          background: bg,
+          foreground: fg,
+          columnMode: _prefs.columnMode,
+          align: _prefs.align,
+          pageTurn: _prefs.pageTurn,
+          lineHeight: _prefs.lineHeight,
+          sideMargin: _prefs.sideMargin,
+        ),
         paginated: _paged,
         initialAnchor: _initialAnchor,
         onTap: _onTap,
@@ -781,6 +790,110 @@ class _TypographySheetState extends State<_TypographySheet> {
                 selected: {prefs.layout},
                 onSelectionChanged: (s) => onChanged(prefs.copyWith(layout: s.first)),
               ),
+            ),
+            // 分栏只在左右翻页时生效（滚动模式永远单栏）
+            if (prefs.layout == ReaderLayout.paged) ...[
+              const SizedBox(height: 20),
+              Text('分栏', style: TextStyle(fontSize: 13, color: fg.withValues(alpha: 0.72))),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: SegmentedButton<ReaderColumnMode>(
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(
+                        value: ReaderColumnMode.single,
+                        label: Text('单页'),
+                        icon: Icon(Icons.crop_portrait, size: 18)),
+                    ButtonSegment(
+                        value: ReaderColumnMode.double,
+                        label: Text('双页'),
+                        icon: Icon(Icons.auto_stories_outlined, size: 18)),
+                    ButtonSegment(
+                        value: ReaderColumnMode.auto,
+                        label: Text('自动'),
+                        icon: Icon(Icons.fit_screen, size: 18)),
+                  ],
+                  selected: {prefs.columnMode},
+                  onSelectionChanged: (v) => onChanged(prefs.copyWith(columnMode: v.first)),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  prefs.columnMode == ReaderColumnMode.double
+                      ? '双页：左右两页并排，像摊开的书；窗口太窄时会退回单页'
+                      : prefs.columnMode == ReaderColumnMode.auto
+                          ? '自动：窗口够宽（约 1500px 以上）时自动两页并排'
+                          : '单页：每屏一栏，行宽最大 720px',
+                  style: TextStyle(fontSize: 11, color: fg.withValues(alpha: 0.55)),
+                ),
+              ),
+            ],
+            const SizedBox(height: 20),
+            Row(children: [
+              Text('行距', style: TextStyle(fontSize: 13, color: fg.withValues(alpha: 0.72))),
+              const Spacer(),
+              Text(prefs.lineHeight.toStringAsFixed(1),
+                  style: TextStyle(fontSize: 13, color: fg.withValues(alpha: 0.72))),
+            ]),
+            Slider(
+              value: prefs.lineHeight,
+              min: ReaderTypography.minLineHeight,
+              max: ReaderTypography.maxLineHeight,
+              divisions: ((ReaderTypography.maxLineHeight - ReaderTypography.minLineHeight) / 0.1).round(),
+              label: prefs.lineHeight.toStringAsFixed(1),
+              onChanged: (v) => onChanged(prefs.copyWith(
+                  lineHeight: (v * 10).roundToDouble() / 10)),
+            ),
+            const SizedBox(height: 8),
+            Text('页边距', style: TextStyle(fontSize: 13, color: fg.withValues(alpha: 0.72))),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: SegmentedButton<double>(
+                showSelectedIcon: false,
+                segments: [
+                  ButtonSegment(
+                      value: ReaderTypography.narrowSideMargin, label: const Text('窄')),
+                  ButtonSegment(
+                      value: ReaderTypography.sideMargin, label: const Text('标准')),
+                  ButtonSegment(
+                      value: ReaderTypography.wideSideMargin, label: const Text('宽')),
+                ],
+                selected: {prefs.sideMargin},
+                onSelectionChanged: (v) => onChanged(prefs.copyWith(sideMargin: v.first)),
+              ),
+            ),
+            const SizedBox(height: 20),
+            Text('对齐与动画', style: TextStyle(fontSize: 13, color: fg.withValues(alpha: 0.72))),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: SegmentedButton<ReaderAlign>(
+                    showSelectedIcon: false,
+                    segments: const [
+                      ButtonSegment(value: ReaderAlign.justify, label: Text('两端对齐')),
+                      ButtonSegment(value: ReaderAlign.start, label: Text('左对齐')),
+                    ],
+                    selected: {prefs.align},
+                    onSelectionChanged: (v) => onChanged(prefs.copyWith(align: v.first)),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: SegmentedButton<ReaderPageTurn>(
+                    showSelectedIcon: false,
+                    segments: const [
+                      ButtonSegment(value: ReaderPageTurn.slide, label: Text('滑动')),
+                      ButtonSegment(value: ReaderPageTurn.none, label: Text('无动画')),
+                    ],
+                    selected: {prefs.pageTurn},
+                    onSelectionChanged: (v) => onChanged(prefs.copyWith(pageTurn: v.first)),
+                  ),
+                ),
+              ],
             ),
           ],
         ),
