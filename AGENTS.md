@@ -1,12 +1,11 @@
 # AGENTS.md — Chord 项目交接文档
 
 > 面向接手本项目的 AI agent / 开发者：项目全貌、**完整历史**、线上运行事实、已知坑、资产与发布流程。
-> 最后更新：2026-12-04（**v1.4.2 开发完成待发布**：集成 talebook-go 阅读功能，阅读页排版与字体
-> 已按 moke/Readest 重做（阶段 19）；上一发布版本 v1.4.1，线上服务器仍需执行
-> `update.sh server` + `update.sh web`）
+> 最后更新：2026-12-04（**v1.4.2 已发布**：读书功能（排版/字体仿 moke、双页、插图）+ 书库管理
+> + 蓝底白图案 logo；线上服务器仍需执行 `update.sh server` + `update.sh web`）
 >
 > 📌 配套文档：[产品规格 docs/PRD.md](docs/PRD.md) ｜ [开发路线图 docs/ROADMAP.md](docs/ROADMAP.md)
-> ｜ [面向用户的发布说明 docs/RELEASE-v1.4.1.md](docs/RELEASE-v1.4.1.md)（历史：v1.4.0、v1.3.8、v1.1.0）
+> ｜ [面向用户的发布说明 docs/RELEASE-v1.4.2.md](docs/RELEASE-v1.4.2.md)（历史：v1.4.1、v1.4.0、v1.3.8、v1.1.0）
 > ｜ [部署说明 deploy/部署说明.md](deploy/部署说明.md)（发布包内还有一份）
 
 ---
@@ -858,8 +857,9 @@ for i in $(seq 1 11); do curl -s -o /dev/null -w "%{http_code} " -X POST <api>/a
 
 ## 十、已知限制 / 待办
 
-**v1.4.2（读书功能）尚未发布**：代码在 main 的本地提交里，talebook-go 的截断修复也只在本地工作区；
-发版前先把两个仓库的改动提交/推送，再按阶段 18 配置服务器上的 talebook-go。
+**v1.4.2 已发布（2026-12-04）**：Release 含 7 个附件；talebook-go 的截断/插图/书库管理改动
+已推到 `zhumin2/talebook-go` main。服务器升级：`update.sh server` + `update.sh web`，
+并按阶段 18 配置 talebook-go 与 `BOOKS_*`（未配置则没有「阅读」入口）。
 
 **线上状态（2026-11-24 核对）**：线上 `/api/health` 返回 **v1.4.0**，Web 首页 200（v1.4.0 的
 update.sh 已跑过）。**v1.4.1 已发布（Release 7 个附件），但服务器尚未升级** —— 需要执行：
