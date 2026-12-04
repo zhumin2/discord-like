@@ -12,7 +12,7 @@
 
 ## 〇、当前进度速览（新 agent 先看这里）
 
-**代码状态**：`main` 干净，最新提交 `19fc749`（chore: 忽略本地 dist/）。已推送到
+**代码状态**：`main` 干净（最新提交以 `git log -1` 为准，写这段时是发版后的文档提交）。已推送到
 `git@github.com:zhumin2/discord-like.git`；tag **v1.4.2** 已推送并生成 Release
 （<https://github.com/zhumin2/discord-like/releases/tag/v1.4.2>，7 个附件，release-web 与
 release-clients 两条 CI 均 success）。`zhumin2/talebook-go` 的 main 也已推送（`1398fb4`）。
