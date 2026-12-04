@@ -43,3 +43,6 @@ __pycache__/
 
 # 本地上传文件（go run 时落到 server/data/uploads）
 server/data/
+
+# 本地构建产物 / 发布附件（不进仓库）
+dist/
